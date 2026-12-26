@@ -97,6 +97,7 @@ enum GestureOutput: Equatable {
 struct GestureStateMachine {
   var thresholds = GestureThresholds()
   private(set) var state = GestureState.idle
+  private var previousTime: TimeInterval?
   private var pendingTap: PendingTap?
   var slide: SlideContext? {
     switch state {
@@ -123,6 +124,7 @@ struct GestureStateMachine {
   @discardableResult mutating func forceReset() -> [GestureOutput] {
     defer {
       state = .idle
+      previousTime = nil
       pendingTap = nil
     }
     return slide == nil ? [] : [.endSlide]
@@ -135,9 +137,14 @@ struct GestureStateMachine {
   mutating func process(_ f: TouchFrame) -> [GestureOutput] {
     let t = thresholds
     let n = f.timestamp
+    if let previousTime, case .sliding = state, n - previousTime >= 0.250 {
+      return f.touches.isEmpty ? forceReset() : cancel()
+    }
+    previousTime = n
     if f.touches.count > 1
       || f.touches.contains(where: {
-        $0.size > t.palmSizeThreshold || $0.majorAxis > t.palmAxisThreshold
+        !$0.size.isFinite || !$0.majorAxis.isFinite
+          || $0.size > t.palmSizeThreshold || $0.majorAxis > t.palmAxisThreshold
           || !(0...1).contains($0.x) || !(0...1).contains($0.y)
       })
     {
@@ -148,13 +155,17 @@ struct GestureStateMachine {
     switch state {
     case .spent: if p == nil { state = .idle }
     case .idle:
-      guard let p, f.modifierGuardSatisfied else { return [] }
+      guard let p else { return [] }
       guard let z = zone(p) else { return cancel() }
+      guard f.modifierGuardSatisfied else {
+        pendingTap = nil
+        return []
+      }
       state = .candidate(zone: z, fingerId: p.id, startPos: pos, startTime: n, maxDrift: 0)
     case .candidate(let z, let id, let start, let time, let drift):
       guard let p else {
         state = .idle
-        guard z.isCorner || (z == .bottomEdge && t.bottomDoubleTapPlay), drift <= t.tapMaxMove,
+        guard f.modifierGuardSatisfied, z.isCorner || (z == .bottomEdge && t.bottomDoubleTapPlay), drift <= t.tapMaxMove,
           (n - time) * 1000 <= t.tapMaxDurationMs + 1e-8
         else {
           pendingTap = nil
@@ -175,6 +186,7 @@ struct GestureStateMachine {
       state = .candidate(
         zone: z, fingerId: id, startPos: start, startTime: time, maxDrift: max(drift, hypot(x, y)))
       if z.isCorner { return [] }
+      guard zone(p) == z else { return cancel() }
       let a = z.isVerticalEdge ? y : x
       let b = z.isVerticalEdge ? x : y
       if abs(b) > max(0.025, abs(a) * 1.2) { return cancel() }
@@ -194,7 +206,8 @@ struct GestureStateMachine {
         state = .lost(slide: c, since: n)
         return []
       }
-      guard p.id == c.fingerId, f.modifierGuardSatisfied else { return cancel() }
+      guard p.id == c.fingerId, f.modifierGuardSatisfied, zone(p) == c.zone,
+        n - c.lastMoveTime < 8 else { return cancel() }
       let a = c.zone.isVerticalEdge ? p.y - Float(c.lastPos.y) : p.x - Float(c.lastPos.x)
       c.lastPos = pos
       c.accumulator += a
@@ -209,7 +222,11 @@ struct GestureStateMachine {
       state = .sliding(c)
       return out
     case .lost(let c, let since):
-      if (n - since) * 1000 > t.lostGraceMs { return forceReset() }
+      if (n - since) * 1000 > t.lostGraceMs {
+        let ended = forceReset()
+        if p != nil { return ended + process(f) }
+        return ended
+      }
       if let p {
         guard zone(p) == c.zone, f.modifierGuardSatisfied else { return cancel() }
         state = .sliding(

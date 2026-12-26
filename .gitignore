@@ -3,3 +3,5 @@
 *.zip
 xcuserdata/
 .DS_Store
+.build.*/
+build-out/

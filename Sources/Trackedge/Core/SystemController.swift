@@ -19,6 +19,10 @@ enum MediaKey: Int {
 struct RecordedShortcut: Codable, Equatable {
   let keyCode: UInt16
   let modifiersRawValue: UInt64  // CGEventFlags.rawValue
+  var valid: Bool {
+    let mask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+    return keyCode < 128 && keyCode != 53 && modifiersRawValue & ~mask.rawValue == 0
+  }
 }
 
 final class SystemController {
@@ -45,19 +49,26 @@ final class SystemController {
 
   func synthesizeShortcut(keyCode: CGKeyCode, flags: CGEventFlags) {
     let source = CGEventSource(stateID: .hidSystemState)
-    if let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
-      down.flags = flags
-      down.post(tap: .cghidEventTap)
-    }
-    if let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
-      up.flags = flags
-      up.post(tap: .cghidEventTap)
-    }
+    guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+      let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
+    else { return }
+    down.flags = flags
+    up.flags = flags
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
   }
   let hud = HUDWindow()
   let haptic = HapticEngine()
   var hint: (String) -> Void = { _ in }
-  var levels = [UInt32: Float]()
+  private var savedInput: (id: UInt32, uid: String, level: Float)?
+  private func inputUID(_ id: UInt32) -> String? {
+    var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
+      mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+    var uid: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout.size(ofValue: uid))
+    guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &uid) == 0, let uid else { return nil }
+    return uid.takeRetainedValue() as String
+  }
   var backlight: Bool {
     let io = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOResources"))
     if io != 0 {
@@ -107,6 +118,7 @@ final class SystemController {
   func mic() {
     guard let id = read(UInt32(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice)
     else { return hint("No input device") }
+    if savedInput?.id != id { savedInput = nil }
     let scope = kAudioObjectPropertyScopeInput
     let m = kAudioDevicePropertyMute
     let v = kAudioDevicePropertyVolumeScalar
@@ -116,13 +128,21 @@ final class SystemController {
       guard write(id, m, scope, muted ? 1 : 0) else { return hint("Microphone mute unavailable") }
     } else if let bits = read(id, v, scope) {
       let old = Float(bitPattern: bits)
+      guard old.isFinite, (0...1).contains(old), let uid = inputUID(id) else {
+        return hint("Cannot verify input level or device")
+      }
       muted = old > 0
-      if muted { levels[id] = old }
-      let value: Float = muted ? 0 : (levels[id] ?? 0.5)
+      let value: Float
+      if muted { value = 0 }
+      else if let savedInput, savedInput.uid == uid { value = savedInput.level }
+      else { return hint("Restore this input in Sound settings") }
       guard write(id, v, scope, value.bitPattern) else { return hint("Input volume unavailable") }
+      savedInput = muted ? (id, uid, old) : nil
     } else {
       return hint("Microphone mute unavailable")
     }
+    guard read(UInt32(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice) == id
+    else { return hint("Input changed. Check mute in Sound settings.") }
     hud.show(muted ? "mic.slash.fill" : "mic.fill", muted ? "Mic Muted" : "Mic Unmuted")
   }
   func run(_ path: String, _ args: [String]) {
@@ -163,9 +183,11 @@ final class SystemController {
     case .lock: synthesizeShortcut(keyCode: 12, flags: [.maskCommand, .maskControl])
     case .desktop: synthesizeShortcut(keyCode: 103, flags: [])
     case .screenshot: run("/usr/sbin/screencapture", ["-i", "-c"])
-    case .focus: run("/usr/bin/shortcuts", ["run", prefs.focus])
+    case .focus:
+      guard prefs.validFocus else { return hint("Enter a valid Focus shortcut name.") }
+      run("/usr/bin/shortcuts", ["run", prefs.focus])
     case .custom:
-      guard let s = c.shortcut else { return }
+      guard let s = c.shortcut, s.valid else { return }
       synthesizeShortcut(keyCode: s.keyCode, flags: .init(rawValue: s.modifiersRawValue))
     }
     if prefs.hudStyle != 0 { hud.show("checkmark.circle", c.action.rawValue) }

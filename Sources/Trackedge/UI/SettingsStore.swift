@@ -29,6 +29,17 @@ struct Preferences: Codable, Equatable {
     hudStyle = 0, appearance = 0, isPaused = false
   var corners = Array(repeating: Corner(), count: 4)
   var focus = "Toggle Focus"
+  var validFocus: Bool {
+    let name = focus.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !name.isEmpty && !name.hasPrefix("-") && focus.utf8.count <= 512
+      && focus.rangeOfCharacter(from: .controlCharacters) == nil
+  }
+  var validSettings: Bool {
+    corners.count == 4 && (0...3).contains(hapticStrength)
+      && (0.03...0.12).contains(edgeWidth) && (0.015...0.060).contains(stepDistance)
+      && (0...2).contains(modifierGuard) && (0...2).contains(hudStyle)
+      && (0...2).contains(appearance)
+  }
   func thresholds(_ backlight: Bool) -> GestureThresholds {
     var t = GestureThresholds()
     t.edgeWidth = Float(edgeWidth)
@@ -64,10 +75,14 @@ final class SettingsStore: ObservableObject {
   @Published var hint = ""
   @Published var warning = ""
   init() {
-    if let saved = try? JSONDecoder().decode(Preferences.self, from: data),
-      saved.corners.count == 4, (0...3).contains(saved.hapticStrength)
-    {
-      prefs = saved
+    if !data.isEmpty {
+      if data.count <= 65536, let saved = try? JSONDecoder().decode(Preferences.self, from: data),
+        saved.validSettings {
+        prefs = saved
+      } else {
+        prefs.isPaused = true
+        hint = "Invalid settings. Review defaults before resuming."
+      }
     }
     login = SMAppService.mainApp.status == .enabled
   }

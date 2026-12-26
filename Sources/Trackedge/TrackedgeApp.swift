@@ -8,18 +8,34 @@ final class Session {
   var enabled = false, hold = false
   var modifier = 0
   var owner: UInt?
+  private var lastDevice: UInt?
   var generation = 0
-  var deliver: ([GestureOutput], UInt, Int) -> Void = { _, _, _ in }
+  var deliver: ([GestureOutput], UInt, Int, Double) -> Void = { _, _, _, _ in }
   func clear() {
     safety.stop()
     engine.forceReset()
     owner = nil
+    lastDevice = nil
   }
-  func receive(_ id: UInt, _ now: Double, _ points: [TouchPoint], _ flags: CGEventFlags) {
+  func receive(_ epoch: Int, _ id: UInt, _ now: Double, _ points: [TouchPoint], _ flags: CGEventFlags) {
     queue.async {
-      guard self.enabled, ProcessInfo.processInfo.systemUptime - now < 0.25 else { return }
+      guard self.enabled, self.generation == epoch else { return }
+      if ProcessInfo.processInfo.systemUptime - now >= 0.25 {
+        if self.owner == nil || self.owner == id {
+          self.clear()
+          if !points.isEmpty {
+            self.owner = id
+            self.lastDevice = id
+            _ = self.engine.cancel()
+          }
+        }
+        return
+      }
       if let owner = self.owner, owner != id { return }
       guard self.owner != nil || !points.isEmpty else { return }
+      // Pending taps survive a lift, but must never span devices.
+      if self.lastDevice != id { self.engine.forceReset() }
+      self.lastDevice = id
       self.owner = id
       let allowed =
         self.modifier == 0 || flags.contains(self.modifier == 1 ? .maskSecondaryFn : .maskAlternate)
@@ -27,14 +43,16 @@ final class Session {
         timestamp: now, touches: points, modifierGuardSatisfied: allowed,
         fineControlHeld: flags.contains([.maskShift, .maskAlternate]))
       let results = self.engine.process(frame)
-      self.safety.update(self.engine.slide, frame: now, hold: self.hold)
+      let sliding: Bool
+      if case .sliding = self.engine.state { sliding = true } else { sliding = false }
+      self.safety.update(self.engine.slide, frame: now, hold: sliding && self.hold)
       if case .lost(_, let since) = self.engine.state, since == now {
         self.queue.asyncAfter(deadline: .now() + 0.181) {
           if case .lost(_, let stamp) = self.engine.state, stamp == since { self.clear() }
         }
       }
       if self.engine.state == .idle { self.owner = nil }
-      if !results.isEmpty { self.deliver(results, id, self.generation) }
+      if !results.isEmpty { self.deliver(results, id, self.generation, now) }
     }
   }
 }
@@ -51,7 +69,11 @@ final class Coordinator: NSObject, NSApplicationDelegate {
       self?.store.prefs.isPaused = true
     }
     hotkey = safety.install()
-    safety.expired = { [weak session] in session?.queue.async { [weak session] in session?.clear() }
+    safety.expired = { [weak session] end in
+      session?.queue.async { [weak session] in
+        guard let session, session.safety.stillExpired(end) else { return }
+        session.clear()
+      }
     }
     safety.pointer.recover = { [weak self] in self?.configure() }
     store.update = { [weak self] in self?.configure() }
@@ -62,7 +84,6 @@ final class Coordinator: NSObject, NSApplicationDelegate {
       self?.hide = h
       DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: h)
     }
-    bridge.receive = { [weak session] in session?.receive($0, $1, $2, $3) }
     bridge.reset = { [weak self] in
       self?.disable()
       self?.system.haptic.reset()
@@ -76,13 +97,14 @@ final class Coordinator: NSObject, NSApplicationDelegate {
       store.backlight = system.backlight
       configure()
     }
-    session.deliver = { [weak self] events, id, token in
+    session.deliver = { [weak self] events, id, token, time in
       DispatchQueue.main.async {
         guard let self, self.generation == token else { return }
         if !AXIsProcessTrusted() {
           self.configure()
           return
         }
+        guard ProcessInfo.processInfo.systemUptime - time < 0.25 else { return }
         let p = self.store.prefs
         for e in events {
           switch e {
@@ -114,7 +136,10 @@ final class Coordinator: NSObject, NSApplicationDelegate {
       p.appearance == 0 ? nil : NSAppearance(named: p.appearance == 1 ? .aqua : .darkAqua)
     store.trusted = AXIsProcessTrusted()
     store.warning = hotkey ? "" : "Emergency shortcut unavailable. Pointer Hold is off."
-    guard store.trusted, !p.isPaused, !bridge.sleeping, !bridge.ids.isEmpty else { return }
+    guard store.trusted, !p.isPaused, !bridge.sleeping, !bridge.ids.isEmpty else {
+      bridge.setRunning(false)
+      return
+    }
     let hold = hotkey && p.pointerHold && session.safety.pointer.enable(true)
     if hotkey && p.pointerHold && !hold {
       store.warning = "Pointer Hold unavailable. Try Reset Safety."
@@ -126,7 +151,10 @@ final class Coordinator: NSObject, NSApplicationDelegate {
       session.modifier = p.modifierGuard
       session.generation = generation
     }
+    let epoch = generation
+    bridge.receive = { [weak session] in session?.receive(epoch, $0, $1, $2, $3) }
     bridge.listen(true)
+    bridge.setRunning(true)
   }
   func applicationWillTerminate(_ notification: Notification) { bridge.stopAll() }
 }

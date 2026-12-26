@@ -1,8 +1,21 @@
+#if canImport(XCTest)
 import XCTest
+typealias GestureTestBase = XCTestCase
+#else
+import Testing
+import Foundation
+class GestureTestBase {}
+func XCTAssertEqual<T: Equatable>(_ lhs: T, _ rhs: T, source: SourceLocation = #_sourceLocation) {
+  #expect(lhs == rhs, sourceLocation: source)
+}
+func XCTAssertNotNil<T>(_ value: T?, source: SourceLocation = #_sourceLocation) {
+  #expect(value != nil, sourceLocation: source)
+}
+#endif
 
 @testable import Trackedge
 
-final class GestureStateMachineTests: XCTestCase {
+final class GestureStateMachineTests: GestureTestBase {
   var g = GestureStateMachine()
   @discardableResult func f(
     _ n: Double, _ x: Float? = nil, _ y: Float = 0.3, count: Int = 1, size: Float = 1,
@@ -161,4 +174,110 @@ final class GestureStateMachineTests: XCTestCase {
       XCTAssertEqual(g.state, .idle)
     }
   }
+  func testSlideLeavingStripEndsAndCannotRearm() {
+    slide()
+    XCTAssertEqual(f(0.07, 0.5, 0.52), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+    XCTAssertEqual(f(0.09, 1, 0.60), [])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testCandidateDiagonalExitNeverLocks() {
+    f(0, 0.96)
+    XCTAssertEqual(f(0.05, 0.91, 0.40), [])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testGuardedCenterCannotArmMidDrag() {
+    f(0, 0.5, guarded: false)
+    f(0.01, 1)
+    XCTAssertEqual(f(0.05, 1, 0.4), [])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testGuardReleasedAtTapLiftCancelsPair() {
+    f(0, 0, 1)
+    f(0.04)
+    f(0.1, 0, 1)
+    XCTAssertEqual(f(0.15, guarded: false), [])
+  }
+  func testExpiredGraceClassifiesFirstCenterFrame() {
+    slide()
+    f(0.1)
+    XCTAssertEqual(f(0.30, 0.5), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testNewIdentifierReanchorsWithinGrace() {
+    slide()
+    f(0.1)
+    let p = TouchPoint(id: 9, x: 1, y: 0.65, size: 1, majorAxis: 2)
+    XCTAssertEqual(g.process(.init(timestamp: 0.2, touches: [p],
+      modifierGuardSatisfied: true, fineControlHeld: false)), [])
+    XCTAssertEqual(g.slide?.fingerId, 9)
+    XCTAssertEqual(g.slide?.lastPos.y, CGFloat(p.y))
+  }
+  func testSwipeClearsPendingPlay() {
+    g.thresholds.bottomDoubleTapPlay = true
+    f(0, 0.4, 0)
+    f(0.02)
+    f(0.05, 0.4, 0)
+    XCTAssertEqual(f(0.1, 0.6, 0), [.swipe(zone: .bottomEdge, direction: 1)])
+    f(0.12)
+    f(0.16, 0.4, 0)
+    XCTAssertEqual(f(0.2), [])
+  }
+  func testCornerOutAndBackCannotTapOrSlide() {
+    g.thresholds.edgeWidth = 0.12
+    f(0, 0.1, 0.1)
+    XCTAssertEqual(f(0.04, 0.1, 0.5), [])
+    f(0.06, 0.1, 0.1)
+    f(0.08)
+    f(0.13, 0.1, 0.1)
+    XCTAssertEqual(f(0.17), [])
+  }
+  func testBadContactMetricsCancel() {
+    slide()
+    XCTAssertEqual(f(0.1, 1, 0.4, size: .nan), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testStaleSlideCannotEmitAfterGap() {
+    slide()
+    XCTAssertEqual(f(0.31, 1, 0.46), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
 }
+
+#if !canImport(XCTest)
+// Standalone Command Line Tools ship Swift Testing without XCTest.
+@Test func testRightEdgeVerticalSlideUpAndDownEmitsSteps() { GestureStateMachineTests().testRightEdgeVerticalSlideUpAndDownEmitsSteps() }
+@Test func testLeftEdgeFineControlShiftOptionAndPreciseToggle() { GestureStateMachineTests().testLeftEdgeFineControlShiftOptionAndPreciseToggle() }
+@Test func testCenterToEdgeDragNeverTriggersSlide() { GestureStateMachineTests().testCenterToEdgeDragNeverTriggersSlide() }
+@Test func testInwardOffAxisDragFromEdgeCancelsToSpent() { GestureStateMachineTests().testInwardOffAxisDragFromEdgeCancelsToSpent() }
+@Test func testTwoFingerScrollNearEdgeImmediatelyEntersSpent() { GestureStateMachineTests().testTwoFingerScrollNearEdgeImmediatelyEntersSpent() }
+@Test func testSecondFingerAddedMidSlideEmitsEndSlideAndSpent() { GestureStateMachineTests().testSecondFingerAddedMidSlideEmitsEndSlideAndSpent() }
+@Test func testLargePalmContactRejectedImmediately() { GestureStateMachineTests().testLargePalmContactRejectedImmediately() }
+@Test func testBriefLiftWithin180msGraceResumesSlideWithoutJump() { GestureStateMachineTests().testBriefLiftWithin180msGraceResumesSlideWithoutJump() }
+@Test func testLiftLongerThan180msEmitsEndSlideAndIdle() { GestureStateMachineTests().testLiftLongerThan180msEmitsEndSlideAndIdle() }
+@Test func testActiveAreaBottomHalfIgnoresUpperEdgeTouches() { GestureStateMachineTests().testActiveAreaBottomHalfIgnoresUpperEdgeTouches() }
+@Test func testModifierGuardBlocksWhenNotHeldAndAllowsWhenHeld() { GestureStateMachineTests().testModifierGuardBlocksWhenNotHeldAndAllowsWhenHeld() }
+@Test func testCornerDoubleTapWithin320msFiresOnce() { GestureStateMachineTests().testCornerDoubleTapWithin320msFiresOnce() }
+@Test func testCornerDoubleTapSlowerThan320msDoesNotFire() { GestureStateMachineTests().testCornerDoubleTapSlowerThan320msDoesNotFire() }
+@Test func testCornerDoubleTapExcessiveDriftDoesNotFire() { GestureStateMachineTests().testCornerDoubleTapExcessiveDriftDoesNotFire() }
+@Test func testBottomEdgeHorizontalSwipeFiresOnceAndEntersSpent() { GestureStateMachineTests().testBottomEdgeHorizontalSwipeFiresOnceAndEntersSpent() }
+@Test func testReset() { GestureStateMachineTests().testReset() }
+@Test func testBottomTap() { GestureStateMachineTests().testBottomTap() }
+@Test func testNoBacklight() { GestureStateMachineTests().testNoBacklight() }
+@Test func testKeyboardSlide() { GestureStateMachineTests().testKeyboardSlide() }
+@Test func testPalmClearsTap() { GestureStateMachineTests().testPalmClearsTap() }
+@Test func testOtherCorner() { GestureStateMachineTests().testOtherCorner() }
+@Test func testReverseSwipe() { GestureStateMachineTests().testReverseSwipe() }
+@Test func testHoldTooLong() { GestureStateMachineTests().testHoldTooLong() }
+@Test func testStress() { GestureStateMachineTests().testStress() }
+@Test func testSlideLeavingStripEndsAndCannotRearm() { GestureStateMachineTests().testSlideLeavingStripEndsAndCannotRearm() }
+@Test func testCandidateDiagonalExitNeverLocks() { GestureStateMachineTests().testCandidateDiagonalExitNeverLocks() }
+@Test func testGuardedCenterCannotArmMidDrag() { GestureStateMachineTests().testGuardedCenterCannotArmMidDrag() }
+@Test func testGuardReleasedAtTapLiftCancelsPair() { GestureStateMachineTests().testGuardReleasedAtTapLiftCancelsPair() }
+@Test func testExpiredGraceClassifiesFirstCenterFrame() { GestureStateMachineTests().testExpiredGraceClassifiesFirstCenterFrame() }
+@Test func testNewIdentifierReanchorsWithinGrace() { GestureStateMachineTests().testNewIdentifierReanchorsWithinGrace() }
+@Test func testSwipeClearsPendingPlay() { GestureStateMachineTests().testSwipeClearsPendingPlay() }
+@Test func testCornerOutAndBackCannotTapOrSlide() { GestureStateMachineTests().testCornerOutAndBackCannotTapOrSlide() }
+@Test func testBadContactMetricsCancel() { GestureStateMachineTests().testBadContactMetricsCancel() }
+@Test func testStaleSlideCannotEmitAfterGap() { GestureStateMachineTests().testStaleSlideCannotEmitAfterGap() }
+#endif

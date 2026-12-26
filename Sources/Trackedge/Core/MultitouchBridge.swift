@@ -61,7 +61,7 @@ func symbol<T>(_ name: String, _ type: T.Type) -> T? {
 typealias FrameSink = (UInt, Double, [TouchPoint], CGEventFlags) -> Void
 private let sink = OSAllocatedUnfairLock<FrameSink?>(initialState: nil)
 private let callback: MTContactCallback = { device, buffer, count, _, _ in
-  guard let device, (0...64).contains(count), let send = sink.withLock({ $0 }) else { return 0 }
+  guard let device, (0...64).contains(count), count == 0 || buffer != nil, let send = sink.withLock({ $0 }) else { return 0 }
   var points = [TouchPoint]()
   if let buffer {
     let contacts = buffer.assumingMemoryBound(to: MTTouch.self)
@@ -95,6 +95,7 @@ final class MultitouchBridge {
   let getID = symbol(
     "MTDeviceGetDeviceID",
     (@convention(c) (MTDeviceRef, UnsafeMutablePointer<UInt64>) -> Int32).self)
+  private var running = false
   var devices: CFArray?
   var ids = [UInt: UInt64]()
   var receive: FrameSink?
@@ -147,21 +148,16 @@ final class MultitouchBridge {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
   }
   func stopAll() {
-    sink.withLock { $0 = nil }
+    listen(false)
     reset()
-    for key in ids.keys {
-      if let d = MTDeviceRef(bitPattern: key) {
-        unregister?(d, callback)
-        stop?(d)
-      }
-    }
+    setRunning(false)
     ids.removeAll()
     devices = nil
   }
   func refresh() {
     stopAll()
-    guard !sleeping, MemoryLayout<MTTouch>.stride == 96, let list, let register, unregister != nil,
-      let start, stop != nil, let array = list()?.takeRetainedValue()
+    guard !sleeping, MemoryLayout<MTTouch>.stride == 96, let list, register != nil, unregister != nil,
+      start != nil, stop != nil, let array = list()?.takeRetainedValue()
     else {
       changed(.unsupported(reason: "Multitouch unavailable on this Mac"))
       return
@@ -172,10 +168,22 @@ final class MultitouchBridge {
       var id: UInt64 = 0
       _ = getID?(d, &id)
       ids[UInt(bitPattern: d)] = id
-      register(d, callback)
-      start(d, 0)
     }
     changed(.available(deviceCount: ids.count))
+  }
+  func setRunning(_ enabled: Bool) {
+    guard running != enabled else { return }
+    running = enabled
+    for key in ids.keys {
+      guard let d = MTDeviceRef(bitPattern: key) else { continue }
+      if enabled {
+        register?(d, callback)
+        start?(d, 0)
+      } else {
+        unregister?(d, callback)
+        stop?(d)
+      }
+    }
   }
   func listen(_ enabled: Bool) {
     sink.withLock { $0 = enabled ? receive : nil }

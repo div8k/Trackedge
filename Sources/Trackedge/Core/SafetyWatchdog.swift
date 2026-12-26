@@ -6,7 +6,8 @@ final class SafetyWatchdog {
   let pointer = PointerFreezer()
   private let limit = OSAllocatedUnfairLock(initialState: 0.0)
   private var timer: DispatchSourceTimer?
-  var expired: () -> Void = {}
+  var expired: (Double) -> Void = { _ in }
+  func stillExpired(_ end: Double) -> Bool { limit.withLock { $0 == end && end > 0 } }
   func update(_ slide: SlideContext?, frame: Double, hold: Bool) {
     guard let slide else {
       stop()
@@ -22,10 +23,12 @@ final class SafetyWatchdog {
       t.setEventHandler { [weak self] in
         guard let self else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if self.limit.withLock({ $0 > 0 && now >= $0 }) {
+        let due = self.limit.withLock { deadline -> Double? in
+          guard deadline > 0, now >= deadline else { return nil }
           self.pointer.release()
-          self.expired()
+          return deadline
         }
+        if let due { self.expired(due) }
       }
       timer = t
       t.resume()
