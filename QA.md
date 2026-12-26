@@ -1,12 +1,28 @@
 # Verification record
 
-The following checklist is a manual test plan. Its pass criteria are not results.
+The manual checklist below describes acceptance criteria, not completed hardware tests.
 
-- 24 gesture test methods passed using a standalone Swift assertion harness because the installed command-line tools lacked XCTest. The stress test ran 10,000 cycles.
-- Simulated frame loss expired the pointer gate at the 250 ms check. Simulated stale motion and the background timer also passed. No live input suppression was involved.
-- The bridge resolved the required symbols and rediscovered one device across five simulated lifecycle resets. The keyboard backlight was detected. All four native tabs rendered at 320 pt.
-- Both binary slices passed signature verification and startup checks on Apple Silicon, including x86_64 under Rosetta. The Intel linker ignored an arm-only libswiftCompatibilityPacks.a. No Intel hardware was tested.
-- Full Xcode build, XCTest, live Accessibility controls, login registration and physical QA below still need validation.
+- On Apple Silicon with Xcode 27.3 (27C47) and Swift 6.4.4, 48 XCTest methods passed normally and in separate clean Address Sanitizer and Thread Sanitizer runs. No sanitizer diagnostic was observed in these tests. Each run used a distinct SwiftPM build directory. Xcode contains the app target only. UBSan was not exercised.
+- The initial strict Debug build and analyzer completed. After the fixes, Swift complete-concurrency type checking produced no diagnostics. The Release workflow's build and inspection script passed locally for both slices. Ad-hoc signature verification passed. Neither slice showed a network or debug entitlement, direct private framework linkage or a matching undefined network symbol in the checked set.
+- The 1.7 MB on-disk size is not a RAM measurement. Live gesture accuracy, microphone changes, actual permission transitions, first-use prompts, physical Intel, sleep and hot-plug behavior still require manual QA.
+
+## Profiling on a Mac
+
+1. Build Release with Xcode into build-out and open the app there on a test Mac. Quit any other Trackedge instance. Record OS, CPU, trackpad, selected input/output, display, HUD and permissions.
+2. In Activity Monitor, choose All Processes, find Trackedge and note its PID. With the menu closed, sample CPU, Memory, Real Memory and idle wakeups every five seconds for five minutes. Record average, peak and settled values. Compare sent and received bytes before and after in Network. Repeat paused. Compare Energy Impact over two minutes of pointing, scrolling and pinch with the app quit and active.
+3. Use Instruments Time Profiler for two minutes of ordinary pointing and scrolling. Check HID callbacks, queue submissions, pointer gate and timers. Repeat with Pointer Hold off. Use Allocations and Leaks separately. Mark generations at launch, after opening and closing settings, after 50 slides per HUD mode and after five actual sleep and wake cycles. Let fades settle before each measurement. Check for a plateau in resident memory, handles, callbacks and panels.
+4. For a command-line cross-check substitute the observed PID in the following commands. If macOS denies attachment, use Instruments with a local development build. Do not enable debugger entitlements on the distributed app.
+
+```sh
+open "$PWD/build-out/Trackedge.app"
+pgrep -x Trackedge
+PID=12345  # replace with the PID just observed
+ps -p "$PID" -o pid,%cpu,rss,command
+leaks "$PID"
+```
+
+5. While holding a slide, test disconnect, permission revocation, adding a second finger, crossing into center and emergency pause separately. Measure last contact to free movement with a high-speed capture or test fixture. Try a click and typing immediately after each. Check paused state, disabled tap, no repeated permission prompt and clean resume.
+6. Run the permission walkthrough from a fresh account. Test a declined and approved corner action, change its binding, repeat after relaunch, and verify the approval click never runs the action. Time setup to the first volume change. Target under one minute.
 
 ### 7.1 Bug-Free QA & Acceptance Checklist
 
