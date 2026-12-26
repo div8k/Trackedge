@@ -1,0 +1,41 @@
+import AppKit
+import os
+
+final class PointerFreezer {
+  private var tap: CFMachPort?
+  private let deadline = OSAllocatedUnfairLock(initialState: 0.0)
+  var recover: () -> Void = {}
+  func release() { deadline.withLock { $0 = 0 } }
+  func hold(until time: Double) { deadline.withLock { $0 = time } }
+  var suppress: Bool {
+    let now = ProcessInfo.processInfo.systemUptime
+    return deadline.withLock { $0 > now }
+  }
+  func enable(_ on: Bool) -> Bool {
+    release()
+    if on && tap == nil {
+      let mask: CGEventMask =
+        (1 << CGEventType.mouseMoved.rawValue) | (1 << CGEventType.leftMouseDragged.rawValue)
+      guard
+        let port = CGEvent.tapCreate(
+          tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+          eventsOfInterest: mask,
+          callback: { _, type, event, context in
+            let owner = Unmanaged<PointerFreezer>.fromOpaque(context!).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+              owner.release()
+              DispatchQueue.main.async { owner.recover() }
+            } else if (type == .mouseMoved || type == .leftMouseDragged) && owner.suppress {
+              return nil
+            }
+            return Unmanaged.passUnretained(event)
+          }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+      else { return false }
+      tap = port
+      CFRunLoopAddSource(
+        CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+    }
+    if let tap { CGEvent.tapEnable(tap: tap, enable: on) }
+    return true
+  }
+}

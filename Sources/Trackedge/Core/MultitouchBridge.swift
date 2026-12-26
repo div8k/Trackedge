@@ -1,0 +1,188 @@
+import AppKit
+import Foundation
+import IOKit
+import os
+
+// MARK: - C ABI Structs (arm64 & x86_64)
+
+struct MTPoint {
+  var x: Float
+  var y: Float
+}
+
+struct MTVector {
+  var position: MTPoint
+  var velocity: MTPoint
+}
+
+struct MTTouch {
+  var frame: Int32
+  var timestamp: Double
+  var identifier: Int32  // Stable per-finger ID across frames
+  var state: Int32  // 1=notTouching, 2=starting, 3=hovering, 4=touching, 5=breaking, 6=lingering, 7=out
+  var fingerID: Int32
+  var handID: Int32
+  var normalizedVector: MTVector  // position.x ∈ [0,1], position.y ∈ [0,1] (0=bottom, 1=top)
+  var totalForce: Float  // Contact size/force proxy (used for palm rejection)
+  var field9: Int32
+  var angle: Float
+  var majorAxis: Float
+  var minorAxis: Float
+  var absoluteVector: MTVector
+  var field14: Int32
+  var field15: Int32
+  var density: Float
+}
+
+typealias MTDeviceRef = UnsafeMutableRawPointer
+typealias MTContactCallback =
+  @convention(c) (
+    MTDeviceRef?, UnsafeMutableRawPointer?, Int32, Double, Int32
+  ) -> Int32
+
+// MARK: - Dynamically Resolved Function Pointers
+
+typealias MTDeviceCreateListFn = @convention(c) () -> Unmanaged<CFArray>?
+typealias MTRegisterContactFrameFn = @convention(c) (MTDeviceRef, MTContactCallback) -> Void
+typealias MTUnregisterContactFrameFn = @convention(c) (MTDeviceRef, MTContactCallback) -> Void
+typealias MTDeviceStartFn = @convention(c) (MTDeviceRef, Int32) -> Void
+typealias MTDeviceStopFn = @convention(c) (MTDeviceRef) -> Void
+
+enum MultitouchAvailability: Equatable {
+  case available(deviceCount: Int)
+  case unsupported(reason: String)
+}
+let mtHandle = dlopen(
+  "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY)
+func symbol<T>(_ name: String, _ type: T.Type) -> T? {
+  guard let h = mtHandle, let f = dlsym(h, name) else { return nil }
+  return unsafeBitCast(f, to: T.self)
+}
+typealias FrameSink = (UInt, Double, [TouchPoint], CGEventFlags) -> Void
+private let sink = OSAllocatedUnfairLock<FrameSink?>(initialState: nil)
+private let callback: MTContactCallback = { device, buffer, count, _, _ in
+  guard let device, (0...64).contains(count), let send = sink.withLock({ $0 }) else { return 0 }
+  var points = [TouchPoint]()
+  if let buffer {
+    let contacts = buffer.assumingMemoryBound(to: MTTouch.self)
+    for i in 0..<Int(count) {
+      let t = contacts[i]
+      guard t.state == 4 || t.state == 3 else { continue }
+      let p = t.normalizedVector.position
+      points.append(
+        .init(id: t.identifier, x: p.x, y: p.y, size: t.totalForce, majorAxis: t.majorAxis))
+      if points.count == 2 { break }
+    }
+  }
+  send(
+    UInt(bitPattern: device), ProcessInfo.processInfo.systemUptime, points,
+    CGEventSource.flagsState(.combinedSessionState))
+  return 0
+}
+private func drain(_ iterator: io_iterator_t) {
+  while true {
+    let item = IOIteratorNext(iterator)
+    if item == 0 { return }
+    IOObjectRelease(item)
+  }
+}
+final class MultitouchBridge {
+  let list = symbol("MTDeviceCreateList", MTDeviceCreateListFn.self)
+  let register = symbol("MTRegisterContactFrameCallback", MTRegisterContactFrameFn.self)
+  let unregister = symbol("MTUnregisterContactFrameCallback", MTUnregisterContactFrameFn.self)
+  let start = symbol("MTDeviceStart", MTDeviceStartFn.self)
+  let stop = symbol("MTDeviceStop", MTDeviceStopFn.self)
+  let getID = symbol(
+    "MTDeviceGetDeviceID",
+    (@convention(c) (MTDeviceRef, UnsafeMutablePointer<UInt64>) -> Int32).self)
+  var devices: CFArray?
+  var ids = [UInt: UInt64]()
+  var receive: FrameSink?
+  var reset: () -> Void = {}
+  var changed: (MultitouchAvailability) -> Void = { _ in }
+  var sleeping = false
+  var pending: DispatchWorkItem?
+  let port = IONotificationPortCreate(kIOMainPortDefault)
+  var iterators = [io_iterator_t]()
+  func observe() {
+    let nc = NSWorkspace.shared.notificationCenter
+    nc.addObserver(
+      self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
+    nc.addObserver(
+      self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+    if let port {
+      IONotificationPortSetDispatchQueue(port, .main)
+      for kind in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+        var i: io_iterator_t = 0
+        if IOServiceAddMatchingNotification(
+          port, kind, IOServiceMatching("AppleMultitouchDevice"),
+          { ctx, i in
+            drain(i)
+            if let ctx {
+              Unmanaged<MultitouchBridge>.fromOpaque(ctx).takeUnretainedValue().schedule(0.3)
+            }
+          }, Unmanaged.passUnretained(self).toOpaque(), &i) == 0
+        {
+          iterators.append(i)
+          drain(i)
+        }
+      }
+    }
+    refresh()
+  }
+  @objc func sleep() {
+    sleeping = true
+    pending?.cancel()
+    stopAll()
+  }
+  @objc func wake() {
+    sleeping = false
+    schedule(0.4)
+  }
+  func schedule(_ delay: Double) {
+    guard !sleeping else { return }
+    pending?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.refresh() }
+    pending = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+  func stopAll() {
+    sink.withLock { $0 = nil }
+    reset()
+    for key in ids.keys {
+      if let d = MTDeviceRef(bitPattern: key) {
+        unregister?(d, callback)
+        stop?(d)
+      }
+    }
+    ids.removeAll()
+    devices = nil
+  }
+  func refresh() {
+    stopAll()
+    guard !sleeping, MemoryLayout<MTTouch>.stride == 96, let list, let register, unregister != nil,
+      let start, stop != nil, let array = list()?.takeRetainedValue()
+    else {
+      changed(.unsupported(reason: "Multitouch unavailable on this Mac"))
+      return
+    }
+    devices = array
+    for i in 0..<CFArrayGetCount(array) {
+      guard let d = MTDeviceRef(mutating: CFArrayGetValueAtIndex(array, i)) else { continue }
+      var id: UInt64 = 0
+      _ = getID?(d, &id)
+      ids[UInt(bitPattern: d)] = id
+      register(d, callback)
+      start(d, 0)
+    }
+    changed(.available(deviceCount: ids.count))
+  }
+  func listen(_ enabled: Bool) {
+    sink.withLock { $0 = enabled ? receive : nil }
+  }
+  deinit {
+    stopAll()
+    iterators.forEach { IOObjectRelease($0) }
+    if let port { IONotificationPortDestroy(port) }
+  }
+}

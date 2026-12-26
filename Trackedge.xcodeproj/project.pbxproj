@@ -1,0 +1,234 @@
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {
+};
+objectVersion = 56;
+objects = {
+000000000000000000000001 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/GestureStateMachine.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000002 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000001";
+};
+000000000000000000000003 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/HapticEngine.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000004 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000003";
+};
+000000000000000000000005 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/MultitouchBridge.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000006 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000005";
+};
+000000000000000000000007 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/PointerFreezer.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000008 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000007";
+};
+000000000000000000000009 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/SafetyWatchdog.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+00000000000000000000000A = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000009";
+};
+00000000000000000000000B = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Core/SystemController.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+00000000000000000000000C = {
+isa = "PBXBuildFile";
+fileRef = "00000000000000000000000B";
+};
+00000000000000000000000D = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/Info.plist";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "text.plist.xml";
+};
+00000000000000000000000E = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/TrackedgeApp.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+00000000000000000000000F = {
+isa = "PBXBuildFile";
+fileRef = "00000000000000000000000E";
+};
+000000000000000000000010 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/UI/HUDWindow.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000011 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000010";
+};
+000000000000000000000012 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/UI/MenuBarPopover.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000013 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000012";
+};
+000000000000000000000014 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/UI/OnboardingView.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000015 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000014";
+};
+000000000000000000000016 = {
+isa = "PBXFileReference";
+path = "Sources/Trackedge/UI/SettingsStore.swift";
+sourceTree = "SOURCE_ROOT";
+lastKnownFileType = "sourcecode.swift";
+};
+000000000000000000000017 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000016";
+};
+000000000000000000000018 = {
+isa = "PBXFileReference";
+path = "Trackedge.app";
+sourceTree = "BUILT_PRODUCTS_DIR";
+explicitFileType = "wrapper.application";
+};
+000000000000000000000019 = {
+isa = "PBXGroup";
+children = ("000000000000000000000018");
+name = "Products";
+sourceTree = "<group>";
+};
+00000000000000000000001A = {
+isa = "PBXGroup";
+children = ("000000000000000000000001", "000000000000000000000003", "000000000000000000000005", "000000000000000000000007", "000000000000000000000009", "00000000000000000000000B", "00000000000000000000000D", "00000000000000000000000E", "000000000000000000000010", "000000000000000000000012", "000000000000000000000014", "000000000000000000000016", "000000000000000000000019");
+sourceTree = "<group>";
+};
+00000000000000000000001B = {
+isa = "PBXSourcesBuildPhase";
+files = ("000000000000000000000002", "000000000000000000000004", "000000000000000000000006", "000000000000000000000008", "00000000000000000000000A", "00000000000000000000000C", "00000000000000000000000F", "000000000000000000000011", "000000000000000000000013", "000000000000000000000015", "000000000000000000000017");
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+};
+00000000000000000000001C = {
+isa = "XCBuildConfiguration";
+name = "Debug";
+buildSettings = {
+PRODUCT_NAME = "Trackedge";
+PRODUCT_BUNDLE_IDENTIFIER = "dev.trackedge.Trackedge";
+INFOPLIST_FILE = "Sources/Trackedge/Info.plist";
+ENABLE_APP_SANDBOX = "NO";
+CODE_SIGN_IDENTITY = "-";
+CODE_SIGN_STYLE = "Manual";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+};
+};
+00000000000000000000001D = {
+isa = "XCBuildConfiguration";
+name = "Release";
+buildSettings = {
+PRODUCT_NAME = "Trackedge";
+PRODUCT_BUNDLE_IDENTIFIER = "dev.trackedge.Trackedge";
+INFOPLIST_FILE = "Sources/Trackedge/Info.plist";
+ENABLE_APP_SANDBOX = "NO";
+CODE_SIGN_IDENTITY = "-";
+CODE_SIGN_STYLE = "Manual";
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+};
+};
+00000000000000000000001E = {
+isa = "XCConfigurationList";
+buildConfigurations = ("00000000000000000000001C", "00000000000000000000001D");
+defaultConfigurationName = "Release";
+defaultConfigurationIsVisible = 0;
+};
+00000000000000000000001F = {
+isa = "PBXNativeTarget";
+buildConfigurationList = "00000000000000000000001E";
+buildPhases = ("00000000000000000000001B");
+buildRules = ();
+dependencies = ();
+name = "Trackedge";
+productName = "Trackedge";
+productReference = "000000000000000000000018";
+productType = "com.apple.product-type.application";
+};
+000000000000000000000020 = {
+isa = "XCBuildConfiguration";
+name = "Debug";
+buildSettings = {
+SWIFT_VERSION = "5.0";
+MACOSX_DEPLOYMENT_TARGET = "13.0";
+SDKROOT = "macosx";
+ARCHS = "arm64 x86_64";
+ONLY_ACTIVE_ARCH = "NO";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+};
+};
+000000000000000000000021 = {
+isa = "XCBuildConfiguration";
+name = "Release";
+buildSettings = {
+SWIFT_VERSION = "5.0";
+MACOSX_DEPLOYMENT_TARGET = "13.0";
+SDKROOT = "macosx";
+ARCHS = "arm64 x86_64";
+ONLY_ACTIVE_ARCH = "NO";
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+};
+};
+000000000000000000000022 = {
+isa = "XCConfigurationList";
+buildConfigurations = ("000000000000000000000020", "000000000000000000000021");
+defaultConfigurationName = "Release";
+defaultConfigurationIsVisible = 0;
+};
+000000000000000000000023 = {
+isa = "PBXProject";
+buildConfigurationList = "000000000000000000000022";
+compatibilityVersion = "Xcode 14.0";
+developmentRegion = "en";
+knownRegions = ("en", "Base");
+mainGroup = "00000000000000000000001A";
+productRefGroup = "000000000000000000000019";
+projectDirPath = "";
+projectRoot = "";
+targets = ("00000000000000000000001F");
+};
+};
+rootObject = "000000000000000000000023";
+}

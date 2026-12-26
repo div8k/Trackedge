@@ -1,0 +1,85 @@
+import ServiceManagement
+import SwiftUI
+
+enum Action: String, Codable, CaseIterable {
+  case disabled = "Disabled"
+  case muteAudio = "Mute Audio"
+  case muteMic = "Mute Microphone"
+  case playPause = "Play / Pause"
+  case next = "Next Track"
+  case previous = "Previous Track"
+  case mission = "Mission Control"
+  case spotlight = "Spotlight"
+  case lock = "Lock Screen"
+  case desktop = "Show Desktop"
+  case screenshot = "Screenshot"
+  case focus = "Do Not Disturb"
+  case custom = "Custom Shortcut"
+}
+struct Corner: Codable, Equatable {
+  var action = Action.disabled
+  var shortcut: RecordedShortcut?
+  var label = ""
+}
+struct Preferences: Codable, Equatable {
+  var edgeWidth = 0.06, stepDistance = 0.032, activeArea = ActiveArea.bottomThreeQuarters
+  var swapSides = false, topEdgeEnabled = true, bottomEdgeEnabled = true,
+    bottomDoubleTapPlay = false, mediaLaunchGuard = true
+  var hapticStrength = 1, preciseSliding = false, pointerHold = true, modifierGuard = 0,
+    hudStyle = 0, appearance = 0, isPaused = false
+  var corners = Array(repeating: Corner(), count: 4)
+  var focus = "Toggle Focus"
+  func thresholds(_ backlight: Bool) -> GestureThresholds {
+    var t = GestureThresholds()
+    t.edgeWidth = Float(edgeWidth)
+    t.stepDistance = Float(stepDistance)
+    t.activeArea = activeArea
+    t.topEdgeEnabled = backlight && topEdgeEnabled
+    t.bottomEdgeEnabled = bottomEdgeEnabled
+    t.bottomDoubleTapPlay = bottomDoubleTapPlay
+    t.preciseSliding = preciseSliding
+    return t
+  }
+}
+let zones: [TrackpadZone] = [
+  .topLeftCorner, .topRightCorner, .bottomLeftCorner, .bottomRightCorner,
+]
+final class SettingsStore: ObservableObject {
+  @Published var tab = 0
+  @Published var monitor: Any?
+  @Published var recording: Int?
+
+  @AppStorage("preferences.v1") private var data = Data()
+  @Published var prefs = Preferences() {
+    didSet {
+      data = (try? JSONEncoder().encode(prefs)) ?? Data()
+      update()
+    }
+  }
+  var update: () -> Void = {}
+  @Published var trusted = false
+  @Published var backlight = false
+  @Published var login = false
+  @Published var device = "Checking trackpad…"
+  @Published var hint = ""
+  @Published var warning = ""
+  init() {
+    if let saved = try? JSONDecoder().decode(Preferences.self, from: data),
+      saved.corners.count == 4, (0...3).contains(saved.hapticStrength)
+    {
+      prefs = saved
+    }
+    login = SMAppService.mainApp.status == .enabled
+  }
+  func launch(_ value: Bool) {
+    do {
+      if value {
+        try SMAppService.mainApp.register()
+      } else {
+        try SMAppService.mainApp.unregister()
+      }
+    } catch { hint = error.localizedDescription }
+    login = SMAppService.mainApp.status == .enabled
+    if SMAppService.mainApp.status == .requiresApproval { hint = "Allow Trackedge in Login Items." }
+  }
+}

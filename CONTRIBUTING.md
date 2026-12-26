@@ -1,0 +1,1 @@
+Run `swift test`, then `./build.sh`. Check QA.md on real hardware and include the macOS version, hardware and observed results in your change. Keep the gesture engine deterministic. Never extend the pointer tap to keyboard or button events. Keep new files in sync with the Xcode target.
