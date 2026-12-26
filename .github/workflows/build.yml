@@ -6,35 +6,73 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Run Swift Unit Tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Swift unit tests
         run: swift test --parallel
+      - name: Build and verify universal release
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/trackedge-build"
+          xcodebuild -project Trackedge.xcodeproj \
+            -scheme Trackedge -configuration Release \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CONFIGURATION_BUILD_DIR="$out" CODE_SIGN_IDENTITY="-" build
+          app="$out/Trackedge.app"
+          bin="$app/Contents/MacOS/Trackedge"
+          lipo -info "$bin"
+          for arch in arm64 x86_64; do
+            lipo "$bin" -thin "$arch" -output "$RUNNER_TEMP/trackedge-$arch"
+            test "$(lipo -archs "$RUNNER_TEMP/trackedge-$arch")" = "$arch"
+            codesign -d --arch "$arch" --entitlements - "$app" > "$RUNNER_TEMP/$arch.entitlements" 2>&1
+            if grep -E 'get-task-allow|com[.]apple[.]security[.]network[.]' "$RUNNER_TEMP/$arch.entitlements"; then exit 1; fi
+            nm -arch "$arch" -u "$bin" > "$RUNNER_TEMP/$arch.symbols"
+            if grep -iE 'URLSession|CFNetwork|_nw_|_socket$|_connect$|multitouch|telemetry|analytics' "$RUNNER_TEMP/$arch.symbols"; then exit 1; fi
+            otool -arch "$arch" -L "$bin" > "$RUNNER_TEMP/$arch.libs"
+            if grep -F '/PrivateFrameworks/' "$RUNNER_TEMP/$arch.libs"; then exit 1; fi
+          done
+          codesign --verify --strict --all-architectures "$app"
+          test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
+      - name: Package verified app
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          ditto -c -k --keepParent "$RUNNER_TEMP/trackedge-build/Trackedge.app" \
+            "$RUNNER_TEMP/Trackedge-$GITHUB_REF_NAME.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/Trackedge-${{ github.ref_name }}.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
-    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Build Universal Release App
-        run: |
-          xcodebuild -project Trackedge.xcodeproj \
-            -scheme Trackedge \
-            -configuration Release \
-            ARCHS="arm64 x86_64" \
-            ONLY_ACTIVE_ARCH=NO \
-            CONFIGURATION_BUILD_DIR="$PWD/build-out" \
-            CODE_SIGN_IDENTITY="-" \
-            build
-          lipo -info "$PWD/build-out/Trackedge.app/Contents/MacOS/Trackedge"
-          cd "$PWD/build-out" && zip -r "../Trackedge-${GITHUB_REF_NAME}.zip" Trackedge.app
-      - name: Upload GitHub Release Artifact
-        uses: softprops/action-gh-release@v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          files: Trackedge-*.zip
+          name: verified-release
+          digest-mismatch: error
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          files: Trackedge-${{ github.ref_name }}.zip
+          fail_on_unmatched_files: true
