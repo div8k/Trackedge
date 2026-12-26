@@ -1,0 +1,40 @@
+name: Build & Test Trackedge
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift Unit Tests
+        run: swift test --parallel
+
+  release:
+    permissions:
+      contents: write
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Universal Release App
+        run: |
+          xcodebuild -project Trackedge.xcodeproj \
+            -scheme Trackedge \
+            -configuration Release \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CONFIGURATION_BUILD_DIR="$PWD/build-out" \
+            CODE_SIGN_IDENTITY="-" \
+            build
+          lipo -info "$PWD/build-out/Trackedge.app/Contents/MacOS/Trackedge"
+          cd "$PWD/build-out" && zip -r "../Trackedge-${GITHUB_REF_NAME}.zip" Trackedge.app
+      - name: Upload GitHub Release Artifact
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Trackedge-*.zip
