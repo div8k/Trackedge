@@ -1,17 +1,20 @@
 import AppKit
 import os
 
-final class PointerFreezer {
-  private var tap: CFMachPort?
+// Port installation and recovery are main-thread only. The gesture and
+// watchdog queues share only the locked deadline.
+final class PointerFreezer: Sendable {
+  nonisolated init() {}
+  @MainActor private var tap: CFMachPort?
   private let deadline = OSAllocatedUnfairLock(initialState: 0.0)
-  var recover: () -> Void = {}
+  @MainActor var recover: () -> Void = {}
   func release() { deadline.withLock { $0 = 0 } }
   func hold(until time: Double) { deadline.withLock { $0 = time } }
   var suppress: Bool {
-    let now = ProcessInfo.processInfo.systemUptime
-    return deadline.withLock { $0 > now }
+    let now = Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
+    return deadline.withLockIfAvailable { $0 > now } ?? false
   }
-  func enable(_ on: Bool) -> Bool {
+  @MainActor func enable(_ on: Bool) -> Bool {
     release()
     if on && tap == nil {
       let mask: CGEventMask =

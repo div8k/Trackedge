@@ -137,8 +137,19 @@ struct GestureStateMachine {
   mutating func process(_ f: TouchFrame) -> [GestureOutput] {
     let t = thresholds
     let n = f.timestamp
-    if let previousTime, case .sliding = state, n - previousTime >= 0.250 {
-      return f.touches.isEmpty ? forceReset() : cancel()
+    guard n.isFinite, n >= 0 else { return f.touches.isEmpty ? forceReset() : cancel() }
+    if let previousTime {
+      if n < previousTime {
+        if state == .idle { pendingTap = nil }
+        else { return f.touches.isEmpty ? forceReset() : cancel() }
+      }
+      switch state {
+      case .candidate, .sliding:
+        if n - previousTime >= 0.250 {
+          return f.touches.isEmpty ? forceReset() : cancel()
+        }
+      default: break
+      }
     }
     previousTime = n
     if f.touches.count > 1
@@ -222,7 +233,7 @@ struct GestureStateMachine {
       state = .sliding(c)
       return out
     case .lost(let c, let since):
-      if (n - since) * 1000 > t.lostGraceMs {
+      if (n - since) * 1000 > t.lostGraceMs + 1e-8 {
         let ended = forceReset()
         if p != nil { return ended + process(f) }
         return ended

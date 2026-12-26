@@ -34,8 +34,17 @@ struct Preferences: Codable, Equatable {
     return !name.isEmpty && !name.hasPrefix("-") && focus.utf8.count <= 512
       && focus.rangeOfCharacter(from: .controlCharacters) == nil
   }
+  static func restored(_ raw: Any?) -> Preferences? {
+    guard let raw else { return Preferences() }
+    guard let data = raw as? Data, !data.isEmpty, data.count <= 65536,
+      let saved = try? JSONDecoder().decode(Self.self, from: data), saved.validSettings
+    else { return nil }
+    return saved
+  }
   var validSettings: Bool {
-    corners.count == 4 && (0...3).contains(hapticStrength)
+    corners.count == 4
+      && corners.allSatisfy { ($0.shortcut?.valid ?? true) && $0.label.utf8.count <= 256 }
+      && (0...3).contains(hapticStrength)
       && (0.03...0.12).contains(edgeWidth) && (0.015...0.060).contains(stepDistance)
       && (0...2).contains(modifierGuard) && (0...2).contains(hudStyle)
       && (0...2).contains(appearance)
@@ -55,7 +64,7 @@ struct Preferences: Codable, Equatable {
 let zones: [TrackpadZone] = [
   .topLeftCorner, .topRightCorner, .bottomLeftCorner, .bottomRightCorner,
 ]
-final class SettingsStore: ObservableObject {
+@MainActor final class SettingsStore: ObservableObject {
   @Published var tab = 0
   @Published var monitor: Any?
   @Published var recording: Int?
@@ -75,14 +84,11 @@ final class SettingsStore: ObservableObject {
   @Published var hint = ""
   @Published var warning = ""
   init() {
-    if !data.isEmpty {
-      if data.count <= 65536, let saved = try? JSONDecoder().decode(Preferences.self, from: data),
-        saved.validSettings {
-        prefs = saved
-      } else {
-        prefs.isPaused = true
-        hint = "Invalid settings. Review defaults before resuming."
-      }
+    if let saved = Preferences.restored(UserDefaults.standard.object(forKey: "preferences.v1")) {
+      prefs = saved
+    } else {
+      prefs.isPaused = true
+      hint = "Invalid settings. Review defaults before resuming."
     }
     login = SMAppService.mainApp.status == .enabled
   }
@@ -96,5 +102,56 @@ final class SettingsStore: ObservableObject {
     } catch { hint = error.localizedDescription }
     login = SMAppService.mainApp.status == .enabled
     if SMAppService.mainApp.status == .requiresApproval { hint = "Allow Trackedge in Login Items." }
+  }
+}
+
+// Session-only capability. No defaults value or saved display label grants approval.
+enum CornerBinding: Equatable {
+  case custom(RecordedShortcut)
+  case focus(Data)
+  case builtIn(Action)
+
+  static func sensitive(_ corner: Corner, focus: String) -> Self? {
+    switch corner.action {
+    case .custom:
+      guard let shortcut = corner.shortcut, shortcut.valid else { return nil }
+      return .custom(shortcut)
+    case .focus: return .focus(Data(focus.utf8))
+    case .muteMic, .screenshot, .lock, .spotlight, .desktop: return .builtIn(corner.action)
+    default: return nil
+    }
+  }
+
+  @MainActor var description: String {
+    switch self {
+    case .focus(let bytes): return "Run Apple Shortcut “" + String(decoding: bytes, as: UTF8.self) + "”"
+    case .builtIn(let action): return action.rawValue
+    case .custom(let key):
+      let flags = CGEventFlags(rawValue: key.modifiersRawValue)
+      let names: [(CGEventFlags, String)] = [
+        (.maskSecondaryFn, "Fn"), (.maskControl, "Control"), (.maskAlternate, "Option"),
+        (.maskShift, "Shift"), (.maskCommand, "Command")
+      ]
+      var parts = names.compactMap { flags.contains($0.0) ? $0.1 : nil }
+      let code = "key code \(key.keyCode)"
+      if let event = CGEvent(keyboardEventSource: nil, virtualKey: key.keyCode, keyDown: true),
+        let chars = NSEvent(cgEvent: event)?.charactersIgnoringModifiers,
+        !chars.isEmpty, chars.rangeOfCharacter(from: .controlCharacters) == nil {
+        parts.append((key.keyCode == 49 ? "Space" : chars.uppercased()) + " (\(code))")
+      } else { parts.append(code) }
+      return parts.joined(separator: " + ")
+    }
+  }
+}
+
+struct SessionApprovals {
+  private var granted: [Int: CornerBinding] = [:]
+  mutating func approve(_ binding: CornerBinding, at index: Int) { granted[index] = binding }
+  func allows(_ binding: CornerBinding, at index: Int) -> Bool { granted[index] == binding }
+  mutating func reconcile(_ prefs: Preferences) {
+    granted = granted.filter { i, binding in
+      prefs.corners.indices.contains(i)
+        && CornerBinding.sensitive(prefs.corners[i], focus: prefs.focus) == binding
+    }
   }
 }

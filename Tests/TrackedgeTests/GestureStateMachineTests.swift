@@ -242,6 +242,46 @@ final class GestureStateMachineTests: GestureTestBase {
     XCTAssertEqual(f(0.31, 1, 0.46), [.endSlide])
     XCTAssertEqual(g.state, .spent)
   }
+  func testStaleCandidateCannotStartSlide() {
+    f(0, 1, 0.30)
+    XCTAssertEqual(f(0.4, 1, 0.45), [])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testStaleCandidateCannotSwipe() {
+    f(0, 0.25, 0)
+    XCTAssertEqual(f(0.25, 0.60, 0), [])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testExactGraceRemainsEligible() {
+    slide()
+    f(0.086)
+    XCTAssertEqual(f(0.266, 1, 0.40), [])
+    XCTAssertNotNil(g.slide)
+  }
+  func testBackwardsTimeInvalidatesPair() {
+    f(1, 0, 1)
+    f(1.04)
+    f(0.5, 0, 1)
+    XCTAssertEqual(f(0.54), [])
+  }
+  func testInvalidTimeReleasesSlide() {
+    slide()
+    XCTAssertEqual(f(.nan, 1, 0.45), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testStuckFingerWithFreshFrames() {
+    slide()
+    for i in 1...79 { f(0.05 + Double(i) / 10, 1, 0.35) }
+    XCTAssertEqual(f(8.06, 1, 0.35), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testExtremeLegalWidthsPreserveCorners() {
+    for w: Float in [0.03, 0.12] {
+      g.thresholds.edgeWidth = w
+      XCTAssertEqual(g.zone(.init(id: 1, x: w, y: 0.14, size: 1, majorAxis: 2)), .bottomLeftCorner)
+      XCTAssertEqual(g.zone(.init(id: 1, x: w, y: 0.15, size: 1, majorAxis: 2)), .leftEdge)
+    }
+  }
 }
 
 #if !canImport(XCTest)
@@ -280,4 +320,11 @@ final class GestureStateMachineTests: GestureTestBase {
 @Test func testCornerOutAndBackCannotTapOrSlide() { GestureStateMachineTests().testCornerOutAndBackCannotTapOrSlide() }
 @Test func testBadContactMetricsCancel() { GestureStateMachineTests().testBadContactMetricsCancel() }
 @Test func testStaleSlideCannotEmitAfterGap() { GestureStateMachineTests().testStaleSlideCannotEmitAfterGap() }
+@Test func testStaleCandidateCannotStartSlide() { GestureStateMachineTests().testStaleCandidateCannotStartSlide() }
+@Test func testStaleCandidateCannotSwipe() { GestureStateMachineTests().testStaleCandidateCannotSwipe() }
+@Test func testExactGraceRemainsEligible() { GestureStateMachineTests().testExactGraceRemainsEligible() }
+@Test func testBackwardsTimeInvalidatesPair() { GestureStateMachineTests().testBackwardsTimeInvalidatesPair() }
+@Test func testInvalidTimeReleasesSlide() { GestureStateMachineTests().testInvalidTimeReleasesSlide() }
+@Test func testStuckFingerWithFreshFrames() { GestureStateMachineTests().testStuckFingerWithFreshFrames() }
+@Test func testExtremeLegalWidthsPreserveCorners() { GestureStateMachineTests().testExtremeLegalWidthsPreserveCorners() }
 #endif

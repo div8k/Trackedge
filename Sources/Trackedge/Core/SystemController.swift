@@ -25,7 +25,7 @@ struct RecordedShortcut: Codable, Equatable {
   }
 }
 
-final class SystemController {
+@MainActor final class SystemController {
   func postMediaKey(_ key: MediaKey, fineQuarterStep: Bool = false) {
     let flags: NSEvent.ModifierFlags = fineQuarterStep ? [.shift, .option] : []
     for keyState in [0x0A, 0x0B] {  // 0x0A = keyDown, 0x0B = keyUp
@@ -164,13 +164,17 @@ final class SystemController {
     switch c.action {
     case .disabled: return
     case .muteAudio:
-      if prefs.hudStyle == 1,
-        let old = read(output, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput),
-        write(output, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, old == 0 ? 1 : 0)
-      {
-      } else {
-        postMediaKey(.mute)
+      if prefs.hudStyle == 1 {
+        let id = output
+        let scope = kAudioDevicePropertyScopeOutput
+        if let old = read(id, kAudioDevicePropertyMute, scope),
+          write(id, kAudioDevicePropertyMute, scope, old == 0 ? 1 : 0) {
+          hud.show(old == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+            old == 0 ? "Muted" : "Unmuted")
+          return
+        }
       }
+      postMediaKey(.mute)
     case .muteMic: return mic()
     case .playPause:
       guard !prefs.mediaLaunchGuard || mediaActive else { return }
@@ -224,7 +228,7 @@ final class SystemController {
     let id = output
     let scope = kAudioDevicePropertyScopeOutput
     let v = kAudioDevicePropertyVolumeScalar
-    func level() -> Float? {
+    @MainActor func level() -> Float? {
       keyboard ? nil : volume ? read(id, v, scope).map { Float(bitPattern: $0) } : brightness()
     }
     if p.hudStyle == 1, let old = level(), old.isFinite {

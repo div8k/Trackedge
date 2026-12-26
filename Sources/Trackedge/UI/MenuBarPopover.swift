@@ -191,7 +191,7 @@ struct MenuBarPopover: View {
     }
   }
   @ViewBuilder var system: some View {
-    Toggle("Launch at login", isOn: Binding(get: { store.login }, set: store.launch))
+    Toggle("Launch at login", isOn: Binding(get: { store.login }, set: { store.launch($0) }))
     heading("Appearance")
     segments($store.prefs.appearance, ["System", "Light", "Dark"])
     Divider()

@@ -17,15 +17,16 @@ final class SafetyWatchdog {
     limit.withLock { $0 = end }
     pointer.hold(until: hold ? end : 0)
     if timer == nil {
+      let gate = pointer
       let t = DispatchSource.makeTimerSource(
         queue: DispatchQueue(label: "dev.trackedge.safety", qos: .userInteractive))
-      t.schedule(deadline: .now() + 0.1, repeating: .milliseconds(100))
+      t.schedule(deadline: .now() + 0.1, repeating: .milliseconds(100), leeway: .milliseconds(2))
       t.setEventHandler { [weak self] in
         guard let self else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let due = self.limit.withLock { deadline -> Double? in
           guard deadline > 0, now >= deadline else { return nil }
-          self.pointer.release()
+          gate.release()
           return deadline
         }
         if let due { self.expired(due) }

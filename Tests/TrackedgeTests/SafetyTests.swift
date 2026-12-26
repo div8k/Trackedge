@@ -78,6 +78,46 @@ final class SafetyTests: GestureTestBase {
     safety.update(slide, frame: ProcessInfo.processInfo.systemUptime, hold: true)
     XCTAssertEqual(safety.pointer.suppress, false)
   }
+  func testCorruptPreferencesFailClosed() {
+    XCTAssertEqual(Preferences.restored(nil), Preferences())
+    XCTAssertEqual(Preferences.restored(Data()), nil)
+    XCTAssertEqual(Preferences.restored("invalid"), nil)
+    XCTAssertEqual(Preferences.restored(Data("{}".utf8)), nil)
+    var p = Preferences()
+    p.corners[0].shortcut = .init(keyCode: 256, modifiersRawValue: 0)
+    XCTAssertEqual(Preferences.restored(try? JSONEncoder().encode(p)), nil)
+  }
+  func testApprovalBindsExactKeyAndCorner() {
+    let shortcut = RecordedShortcut(keyCode: 12, modifiersRawValue: 0)
+    var approvals = SessionApprovals()
+    let binding = CornerBinding.custom(shortcut)
+    XCTAssertEqual(approvals.allows(binding, at: 0), false)
+    approvals.approve(binding, at: 0)
+    XCTAssertEqual(approvals.allows(binding, at: 0), true)
+    XCTAssertEqual(approvals.allows(binding, at: 1), false)
+    var prefs = Preferences()
+    prefs.corners[0] = Corner(action: .custom,
+      shortcut: .init(keyCode: 49, modifiersRawValue: 0), label: "Q")
+    approvals.reconcile(prefs)
+    XCTAssertEqual(approvals.allows(binding, at: 0), false)
+    XCTAssertEqual(SessionApprovals().allows(binding, at: 0), false)
+  }
+  func testFocusChangeInvalidatesApproval() {
+    var prefs = Preferences()
+    prefs.corners[1].action = .focus
+    var approvals = SessionApprovals()
+    let binding = CornerBinding.focus(Data(prefs.focus.utf8))
+    approvals.approve(binding, at: 1)
+    approvals.reconcile(prefs)
+    XCTAssertEqual(approvals.allows(binding, at: 1), true)
+    prefs.focus = "Other workflow"
+    approvals.reconcile(prefs)
+    XCTAssertEqual(approvals.allows(binding, at: 1), false)
+    for name in ["", "  ", "--help", " --input-path", "test\n", "a\0b"] {
+      prefs.focus = name
+      XCTAssertEqual(prefs.validFocus, false)
+    }
+  }
 }
 
 #if !canImport(XCTest)
@@ -86,4 +126,7 @@ final class SafetyTests: GestureTestBase {
 @Test func testSettingsBoundary() { SafetyTests().testSettingsBoundary() }
 @Test func testStaleEpochAndLiftCannotHoldPointer() { SafetyTests().testStaleEpochAndLiftCannotHoldPointer() }
 @Test func testDeadlineAndWatchdog() { SafetyTests().testDeadlineAndWatchdog() }
+@Test func testCorruptPreferencesFailClosed() { SafetyTests().testCorruptPreferencesFailClosed() }
+@Test func testApprovalBindsExactKeyAndCorner() { SafetyTests().testApprovalBindsExactKeyAndCorner() }
+@Test func testFocusChangeInvalidatesApproval() { SafetyTests().testFocusChangeInvalidatesApproval() }
 #endif

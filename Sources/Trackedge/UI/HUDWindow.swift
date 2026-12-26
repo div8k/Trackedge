@@ -1,6 +1,6 @@
 import SwiftUI
 
-final class HUDWindow {
+@MainActor final class HUDWindow {
   lazy var panel: NSPanel = {
     let p = NSPanel(
       contentRect: NSRect(x: 0, y: 0, width: 192, height: 46),

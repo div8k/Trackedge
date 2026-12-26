@@ -1,7 +1,9 @@
 import SwiftUI
 
 // All recognizer state lives on this queue. Never wait for AppKit here.
-final class Session {
+// Mutable recognition state is confined to queue. receive only enqueues
+// value frames. The main thread configures state through queue.sync.
+final class Session: @unchecked Sendable {
   let queue = DispatchQueue(label: "dev.trackedge.gesture", qos: .userInteractive)
   let safety = SafetyWatchdog()
   var engine = GestureStateMachine()
@@ -56,10 +58,12 @@ final class Session {
     }
   }
 }
-final class Coordinator: NSObject, NSApplicationDelegate {
+@MainActor final class Coordinator: NSObject, NSApplicationDelegate {
   static let sharedStore = SettingsStore()
   let store = Coordinator.sharedStore, bridge = MultitouchBridge(), session = Session(),
     system = SystemController()
+  private var approvals = SessionApprovals()
+  private var reviewPanel: NSPanel?
   var hotkey = false, generation = 0
   var hide: DispatchWorkItem?
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -111,8 +115,11 @@ final class Coordinator: NSObject, NSApplicationDelegate {
           case .step(let z, let d, let f): self.system.step(z, d, f, p, self.bridge.ids[id] ?? 0)
           case .swipe(_, let d): self.system.action(Corner(action: d > 0 ? .next : .previous), p)
           case .doubleTap(let z):
-            self.system.action(
-              zones.firstIndex(of: z).map { p.corners[$0] } ?? Corner(action: .playPause), p)
+            if let i = zones.firstIndex(of: z) {
+              self.handleCorner(i, p)
+            } else if z == .bottomEdge {
+              self.system.action(Corner(action: .playPause), p)
+            }
           default: break
           }
         }
@@ -120,7 +127,57 @@ final class Coordinator: NSObject, NSApplicationDelegate {
     }
     bridge.observe()
   }
+  private func handleCorner(_ i: Int, _ prefs: Preferences) {
+    let corner = prefs.corners[i]
+    if corner.action == .focus && !prefs.validFocus {
+      system.hint("Enter a valid Focus shortcut name.")
+      return
+    }
+    if corner.action == .custom && corner.shortcut?.valid != true {
+      system.hint("Record a valid shortcut first.")
+      return
+    }
+    guard let binding = CornerBinding.sensitive(corner, focus: prefs.focus),
+      !approvals.allows(binding, at: i) else {
+      system.action(corner, prefs)
+      return
+    }
+    // No modal loop, no replay and no input suppression during consent.
+    disable()
+    let token = generation
+    let finish: (Bool) -> Void = { [weak self] allow in
+      guard let self, self.generation == token else { return }
+      if allow, AXIsProcessTrusted(), !self.store.prefs.isPaused {
+        self.approvals.approve(binding, at: i)
+      }
+      self.configure()
+    }
+    let location = ["top left", "top right", "bottom left", "bottom right"][i]
+    let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    panel.title = "Trackedge"
+    panel.isReleasedWhenClosed = false
+    panel.hidesOnDeactivate = false
+    let view = NSHostingView(rootView: VStack(alignment: .leading, spacing: 12) {
+      Text("Allow the \(location) corner until you quit?").font(.headline)
+      Text(verbatim: binding.description).fixedSize(horizontal: false, vertical: true)
+      Text("Allow only actions you recognize. Double-tap again to run it.")
+      HStack {
+        Spacer()
+        Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
+        Button("Allow for This Session") { finish(true) }
+      }
+    }.padding(18).frame(width: 390))
+    panel.contentView = view
+    panel.setContentSize(view.fittingSize)
+    panel.center()
+    reviewPanel = panel
+    NSApp.activate(ignoringOtherApps: true)
+    panel.makeKeyAndOrderFront(nil)
+  }
+
   func disable() {
+    reviewPanel?.close()
+    reviewPanel = nil
     bridge.listen(false)
     generation += 1
     _ = session.safety.pointer.enable(false)
@@ -132,6 +189,7 @@ final class Coordinator: NSObject, NSApplicationDelegate {
   func configure() {
     disable()
     let p = store.prefs
+    approvals.reconcile(p)
     NSApp.appearance =
       p.appearance == 0 ? nil : NSAppearance(named: p.appearance == 1 ? .aqua : .darkAqua)
     store.trusted = AXIsProcessTrusted()

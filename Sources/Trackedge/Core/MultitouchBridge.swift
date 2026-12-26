@@ -52,13 +52,14 @@ enum MultitouchAvailability: Equatable {
   case available(deviceCount: Int)
   case unsupported(reason: String)
 }
-let mtHandle = dlopen(
-  "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY)
+// Resolve once for the process. Never unload code while callbacks are live.
+private let mtHandle = OSAllocatedUnfairLock(uncheckedState: dlopen(
+  "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY))
 func symbol<T>(_ name: String, _ type: T.Type) -> T? {
-  guard let h = mtHandle, let f = dlsym(h, name) else { return nil }
+  guard let h = mtHandle.withLockUnchecked({ $0 }), let f = dlsym(h, name) else { return nil }
   return unsafeBitCast(f, to: T.self)
 }
-typealias FrameSink = (UInt, Double, [TouchPoint], CGEventFlags) -> Void
+typealias FrameSink = @Sendable (UInt, Double, [TouchPoint], CGEventFlags) -> Void
 private let sink = OSAllocatedUnfairLock<FrameSink?>(initialState: nil)
 private let callback: MTContactCallback = { device, buffer, count, _, _ in
   guard let device, (0...64).contains(count), count == 0 || buffer != nil, let send = sink.withLock({ $0 }) else { return 0 }
@@ -186,7 +187,8 @@ final class MultitouchBridge {
     }
   }
   func listen(_ enabled: Bool) {
-    sink.withLock { $0 = enabled ? receive : nil }
+    let destination = enabled ? receive : nil
+    sink.withLock { $0 = destination }
   }
   deinit {
     stopAll()
