@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Trackedge — Custom trackpad controls for Mac</title>
+  <meta name="description" content="Set any Mac trackpad edge to volume, brightness, keyboard lighting or media. A free, local, open-source menu bar utility.">
+  <meta property="og:title" content="Trackedge — Your trackpad, your controls">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="Give each trackpad edge its own job. Free and open source for Mac.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/div8k/Trackedge/main/site/assets/og-preview.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Trackedge for Mac with the volume edge highlighted">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Trackedge for Mac">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/div8k/Trackedge/main/site/assets/og-preview.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1d1f'/%3E%3Cpath d='M10 8h12M10 24h12M5 12v8M27 12v8' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <nav aria-label="Main">
+    <a class="brand" href="#top"><svg width="30" height="25" viewBox="0 0 32 26" aria-hidden="true"><rect x="1" y="2" width="30" height="22" rx="6" fill="currentColor"/><path d="M10 6h12M10 20h12M5 10v6M27 10v6" stroke="var(--canvas)" stroke-width="2.3" stroke-linecap="round"/></svg>Trackedge</a>
+    <a href="#demo">Demo</a><a href="#controls">Controls</a><a href="#install">Install</a><a href="#notices">Disclaimers</a>
+    <a data-repo href="https://github.com/div8k/Trackedge">GitHub ↗</a>
+  </nav>
+</header>
+<main id="main">
+  <section class="hero">
+    <h1>Your trackpad.<br>Your controls.</h1>
+    <p>Slide an edge to adjust volume, brightness or keyboard lighting. Swipe to skip a track. Choose what each edge does on your Mac.</p>
+    <div class="actions">
+      <a class="primary" data-release href="https://github.com/div8k/Trackedge/releases/latest"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>Download from GitHub</a>
+      <a data-repo href="https://github.com/div8k/Trackedge">Inspect source code →</a>
+    </div>
+    <div class="spec"><span data-os>macOS 13.0+</span> · Universal (arm64 + x86_64) · MIT License · Local only</div>
+    <div class="mobile">Trackedge runs on macOS. Open this page on your Mac.<button data-copy="link">Copy link for Mac</button></div>
+  </section>
+  <section id="demo" aria-label="Trackedge demo">
+    <div class="movie">
+      <div class="fallback" hidden><div></div>Demo video placeholder — drop demo.mp4 into /assets to activate</div>
+      <video id="loop" muted playsinline loop preload="metadata" aria-label="Silent overview of assigning trackpad edges"></video>
+      <div class="transport">
+        <button id="play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1L13 7 2 13Z" fill="currentColor"/></svg>Play full demo <span id="duration"></span></button>
+        <button id="pause" aria-label="Pause preview">Ⅱ</button>
+      </div>
+    </div>
+    <dialog aria-label="Full Trackedge demo">
+      <form method="dialog"><button autofocus>Close <span>Esc</span></button></form>
+      <video id="full" playsinline controls preload="none" aria-label="Trackedge demonstration with narration"></video>
+    </dialog>
+  </section>
+  <section id="controls">
+    <h2>One edge or all four.</h2>
+    <p>Try the defaults below, then change any assignment. Pick Off to leave an edge alone. This preview only changes the diagram.</p>
+    <div class="editor">
+      <svg id="pad" viewBox="0 0 600 390" role="group" aria-label="Interactive trackpad zones">
+        <rect class="surface" x="1" y="1" width="598" height="388" rx="34"/>
+        <g id="zones"></g>
+      </svg>
+      <fieldset><legend>Edge assignments</legend><div id="assignments"></div>
+        <div class="tools"><button id="swap">Swap sides</button><button id="reset">Reset</button></div>
+      </fieldset>
+    </div>
+    <p id="explain" role="status" aria-live="polite"></p>
+  </section>
+  <section id="ledger">
+    <h2>Built to stay out of the way.</h2>
+    <dl>
+      <div><dt>Footprint</dt><dd id="metrics">Targets pending measurement · &lt;0.1% idle CPU and &lt;25 MB RAM.</dd></div>
+      <div><dt>Privacy</dt><dd>0 network calls in the app. No telemetry, account, WebView or Electron. Actions you assign can run other apps.</dd></div>
+      <div><dt>Input safety</dt><dd>Pointer Hold can filter only movement and left drags. An atomic deadline gate, 100 ms watchdog, tap recovery and <kbd>⌃⌥⌘⎋</kbd> emergency pause back it up. Stale movement suppression expires after 250 ms.</dd></div>
+      <div><dt>Hardware</dt><dd>Built-in MacBook trackpads and external Magic Trackpads over USB or Bluetooth. Keyboard lighting requires compatible hardware.</dd></div>
+      <div><dt>Calibration</dt><dd>An optional four-step guide tunes reach, palm rejection, slide distance and double-tap timing. Save up to 16 local profiles.</dd></div>
+      <div><dt>Code</dt><dd>Swift 5.9+, no third-party packages, 13 Swift app files and 70+ unit tests.</dd></div>
+    </dl>
+  </section>
+  <section id="install">
+    <h2>Get Trackedge.</h2>
+    <div role="tablist" aria-label="Install method">
+      <button role="tab" id="download" aria-selected="true" aria-controls="users">GitHub release</button>
+      <button role="tab" id="source" aria-selected="false" tabindex="-1" aria-controls="developers">Build from source</button>
+    </div>
+    <div role="tabpanel" id="users" aria-labelledby="download" tabindex="0">
+      <ol>
+        <li><strong>Download and verify.</strong> Get <code id="archive">Trackedge-v1.0.0.zip</code> from <a data-release href="https://github.com/div8k/Trackedge/releases/latest">GitHub Releases</a>. If it hasn’t been published yet, use the source tab. Compare the hash with the release checksum, unzip and move Trackedge to Applications.
+          <div class="snippet"><code id="verify"></code><button data-copy="verify">Copy</button></div><small id="hash"></small>
+        </li>
+        <li><strong>Open a verified copy.</strong> The app is ad-hoc signed. If macOS can’t verify its developer, use System Settings → Privacy &amp; Security → Open Anyway if offered. Never bypass a damage or malware alert.
+          <details><summary>Terminal alternative for a verified copy</summary>Removing quarantine bypasses a security check. Use this only after checking the app’s origin and integrity.
+            <div class="snippet"><code id="quarantine">xattr -dr com.apple.quarantine /Applications/Trackedge.app</code><button data-copy="quarantine">Copy</button></div>
+          </details>
+        </li>
+        <li><strong>Grant control manually.</strong> Open Trackedge from Applications. Look in the menu bar, not the Dock. In Privacy &amp; Security, choose Accessibility on macOS 13–26, Device Control and Data Access on 27.0–27.2, or System &amp; App Protection Override on 27.3+. Press <kbd>⌃⌥⌘⎋</kbd> to pause.</li>
+      </ol>
+    </div>
+    <div role="tabpanel" id="developers" aria-labelledby="source" tabindex="0" hidden>
+      <p>With Xcode 15 or newer selected, clone and test the project. Open the Trackedge scheme and press Run.</p>
+      <div class="snippet"><code id="clone"></code><button data-copy="clone">Copy</button></div>
+    </div>
+  </section>
+  <section id="notices">
+    <h2>Inspect before you run.</h2>
+    <p>Read the Swift source, check the release workflow and verify the checksum. You can also compile the app yourself before granting access.</p>
+    <div class="links"><a data-repo="/tree/main/Sources">View source ↗</a><a data-repo="/blob/main/SECURITY.md">SECURITY.md ↗</a><a data-issues>Report an issue ↗</a></div>
+    <h3>Independent project</h3>
+    <p>Trackedge is a free, MIT-licensed utility. Apple Inc. does not sponsor, endorse or maintain it. Mac, macOS, MacBook and Magic Trackpad are trademarks of Apple Inc.</p>
+    <h3>Private macOS frameworks</h3>
+    <p>Trackedge loads MultitouchSupport.framework dynamically with <code>dlopen</code> and <code>dlsym</code> to read normalized contacts and drive supported haptics. Floating brightness can use DisplayServices. These private APIs rule out Mac App Store distribution. Missing required touch symbols disable gestures. Changes to Apple’s internal layouts could still break the app.</p>
+    <h3>Permissions and privacy</h3>
+    <p>Media keys, shortcuts and optional Pointer Hold require control permission. The movement tap never subscribes to clicks or keystrokes. The shortcut recorder saves only a binding you choose. Raw touch frames stay in memory. Trackedge has no network client. A Shortcuts workflow you enable may communicate independently. Ad-hoc builds lack Developer ID notarization and can trigger Gatekeeper warnings.</p>
+    <details open><summary>MIT warranty and liability</summary><p class="warranty">THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p></details>
+  </section>
+</main>
+<footer>
+  <div>Trackedge · MIT License · Local-only macOS utility<br>Press <kbd>⌃⌥⌘⎋</kbd> anytime to pause.</div>
+  <div class="links"><a data-repo>GitHub</a><a data-release>Releases</a><a data-issues>Issues</a><a data-repo="/blob/main/LICENSE">License</a></div>
+</footer>
+</body>
+</html>

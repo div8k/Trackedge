@@ -38,13 +38,24 @@ struct OnboardingProgress {
     return true
   }
 
-  static func instruction(_ prefs: Preferences) -> String {
+  static func instruction(_ prefs: Preferences, backlight: Bool = true) -> String {
     let start = prefs.modifierGuard == 1 ? "Hold Fn and slide" :
       prefs.modifierGuard == 2 ? "Hold Option and slide" : "Slide"
-    let edges = prefs.swapSides ? "left for volume, right for brightness" :
-      "right for volume, left for brightness"
-    let area = prefs.activeArea == .bottomQuarter ? "just above a bottom corner" : "the lower half of either edge"
-    return "\(start) up from \(area).\n" + edges.prefix(1).uppercased() + edges.dropFirst() + "."
+    let assignments = Edge.allCases.map { prefs.action($0, backlight: backlight) }
+    if assignments == [.brightness, .volume, backlight ? .keyboard : .off, .media] ||
+       assignments == [.volume, .brightness, backlight ? .keyboard : .off, .media] {
+      let edges = prefs.swapSides ? "Left for volume, right for brightness." : "Right for volume, left for brightness."
+      let area = prefs.activeArea == .bottomQuarter ? "just above a bottom corner" : "the lower half of either edge"
+      return "\(start) up from \(area).\n\(edges)"
+    }
+    let guardText = prefs.modifierGuard == 1 ? "Hold Fn and " : prefs.modifierGuard == 2 ? "Hold Option and " : ""
+    guard let edge = Edge.allCases.first(where: { prefs.action($0, backlight: backlight) != .off })
+    else { return "All edges are off. Choose an action in Edges to try a gesture." }
+    let action = prefs.action(edge, backlight: backlight)
+    let verb = action == .media ? "swipe" : "slide"
+    let direction = edge.zone.isVerticalEdge ? "up" : "right"
+    let line = "\(guardText)\(verb) \(direction) along the \(edge.rawValue.lowercased()) edge for \(action.rawValue.lowercased())."
+    return line.prefix(1).uppercased() + line.dropFirst()
   }
 }
 
@@ -143,7 +154,7 @@ struct SlideGuide: View {
           Button { store.progress.dismissTips() } label: { Image(systemName: "xmark") }
             .buttonStyle(.plain).help("Dismiss slide tips").accessibilityLabel("Dismiss slide tips")
         }
-        Text(OnboardingProgress.instruction(store.prefs))
+        Text(OnboardingProgress.instruction(store.prefs, backlight: store.backlight))
           .font(.callout).fixedSize(horizontal: false, vertical: true)
         Text("Pause anytime with ⌃⌥⌘⎋").font(.caption).foregroundStyle(.secondary)
       }.padding(11).background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))

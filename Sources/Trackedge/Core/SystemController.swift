@@ -220,10 +220,11 @@ struct RecordedShortcut: Codable, Equatable {
     var level: Float = 0
     return call(builtIn, &level) == 0 ? level : nil
   }
-  func step(_ zone: TrackpadZone, _ delta: Int, _ fine: Bool, _ p: Preferences, _ device: UInt64) -> Bool {
+  func step(_ action: EdgeAction, _ delta: Int, _ fine: Bool, _ p: Preferences, _ device: UInt64) -> Bool {
     let up = delta > 0
-    let keyboard = zone == .topEdge
-    let volume = !keyboard && ((zone == .rightEdge) != p.swapSides)
+    guard action != .off && action != .media else { return false }
+    let keyboard = action == .keyboard
+    let volume = action == .volume
     let key: MediaKey =
       keyboard
       ? (up ? .illuminationUp : .illuminationDown)

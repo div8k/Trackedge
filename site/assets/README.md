@@ -1,0 +1,3 @@
+Serve site/ as the Vercel project root with no build command. Replace demo.mp4 (H.264/AAC), demo.vtt (English captions), demo-poster.jpg (16:9) and og-preview.png (1200 × 630) together. Set PREVIEW_URL in app.js for a separate silent preview. Empty uses the full movie muted. Control other links and release data in SITE_CONFIG. Static metadata in index.html points at the public repository image so social crawlers can read it without JavaScript. Update both image tags if hosting elsewhere.
+
+The site serves its own video. If you later switch to an iframe, replace frame-src 'none' in vercel.json with only the required origin, such as https://www.youtube-nocookie.com or https://player.vimeo.com. Do not relax script-src. Recheck privacy disclosures first.

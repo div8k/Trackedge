@@ -145,7 +145,9 @@ final class Session: @unchecked Sendable {
         for e in events {
           switch e {
           case .step(let z, let d, let f):
-            let sent = self.system.step(z, d, f, p, self.bridge.ids[id] ?? 0)
+            guard let edge = Edge.allCases.first(where: { $0.zone == z }) else { continue }
+            let action = p.action(edge, backlight: self.store.backlight)
+            let sent = self.system.step(action, d, f, p, self.bridge.ids[id] ?? 0)
             if !self.store.progress.confirmed, self.store.progress.confirmStep(dispatched: sent) {
               self.confirmFirstSlide()
             }
@@ -153,7 +155,7 @@ final class Session: @unchecked Sendable {
           case .doubleTap(let z):
             if let i = zones.firstIndex(of: z) {
               self.handleCorner(i, p)
-            } else if z == .bottomEdge {
+            } else if p.thresholds(self.store.backlight).mediaEdges.contains(z) {
               self.system.action(Corner(action: .playPause), p)
             }
           default: break

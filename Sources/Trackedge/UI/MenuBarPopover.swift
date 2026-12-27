@@ -89,25 +89,22 @@ struct MenuBarPopover: View {
     Text(text).font(.subheadline.bold()).foregroundStyle(.secondary)
   }
   @ViewBuilder var edges: some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)).overlay(
-        RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.25)))
-      VStack {
-        if store.backlight && p.topEdgeEnabled {
-          Label("Keyboard", systemImage: "light.max").foregroundStyle(.secondary)
-        }
+    ForEach(Edge.allCases, id: \.self) { edge in
+      HStack {
+        Label(edge.rawValue, systemImage: "rectangle." + edge.rawValue.lowercased() + "half.filled")
         Spacer()
-        HStack {
-          side(!p.swapSides)
-          Spacer()
-          Image(systemName: "arrow.up.arrow.down").foregroundStyle(.tertiary)
-          Spacer()
-          side(p.swapSides)
-        }
-        Spacer()
-        if p.bottomEdgeEnabled { Text("⏮   Media   ⏭").foregroundStyle(.secondary) }
-      }.font(.caption.weight(.medium)).padding(10)
-    }.frame(height: 104)
+        Picker(edge.rawValue, selection: Binding(
+          get: { p.action(edge, backlight: store.backlight) },
+          set: { store.prefs.assign($0, to: edge) }
+        )) {
+          ForEach(EdgeAction.allCases.filter { store.backlight || $0 != .keyboard }, id: \.self) { action in
+            Text(action.rawValue).tag(action)
+          }
+        }.labelsHidden().frame(width: 142)
+      }
+    }
+    Text("Slide up or right to increase. Swipe for media. Choose Off to leave an edge unused.")
+      .font(.caption).foregroundStyle(.secondary)
     Toggle("Swap left and right", isOn: $store.prefs.swapSides)
     HStack {
       Text("Active area")
@@ -120,17 +117,9 @@ struct MenuBarPopover: View {
       }.labelsHidden().frame(width: 120)
     }
     Divider()
-    if store.backlight { Toggle("Top · Keyboard backlight", isOn: $store.prefs.topEdgeEnabled) }
-    Toggle("Bottom · Previous / next", isOn: $store.prefs.bottomEdgeEnabled)
-    Toggle("Double-tap to play or pause", isOn: $store.prefs.bottomDoubleTapPlay).disabled(
-      !p.bottomEdgeEnabled)
+    Toggle("Double-tap to play or pause", isOn: $store.prefs.bottomDoubleTapPlay)
+      .disabled(p.thresholds(store.backlight).mediaEdges.isEmpty)
     Toggle("Guard against launching Music", isOn: $store.prefs.mediaLaunchGuard)
-  }
-  func side(_ brightness: Bool) -> some View {
-    Label(
-      brightness ? "Brightness" : "Volume",
-      systemImage: brightness ? "sun.max.fill" : "speaker.wave.2.fill"
-    ).foregroundStyle(brightness ? Color.orange : .blue)
   }
   @ViewBuilder var corners: some View {
     heading("Double-tap a corner")

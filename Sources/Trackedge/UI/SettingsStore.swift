@@ -29,6 +29,26 @@ struct Preferences: Codable, Equatable {
     hudStyle = 0, appearance = 0, isPaused = false
   var corners = Array(repeating: Corner(), count: 4)
   var focus = "Toggle Focus"
+  // Optional overrides keep saved v1 settings, including swap and disabled edges.
+  var leftAction: EdgeAction?, rightAction: EdgeAction?, topAction: EdgeAction?, bottomAction: EdgeAction?
+  func action(_ edge: Edge, backlight: Bool) -> EdgeAction {
+    let choice: EdgeAction
+    switch edge {
+    case .left: choice = swapSides ? (rightAction ?? .volume) : (leftAction ?? .brightness)
+    case .right: choice = swapSides ? (leftAction ?? .brightness) : (rightAction ?? .volume)
+    case .top: choice = topAction ?? (topEdgeEnabled ? .keyboard : .off)
+    case .bottom: choice = bottomAction ?? (bottomEdgeEnabled ? .media : .off)
+    }
+    return choice == .keyboard && !backlight ? .off : choice
+  }
+  mutating func assign(_ action: EdgeAction, to edge: Edge) {
+    switch edge {
+    case .left, .right:
+      if (edge == .left) != swapSides { leftAction = action } else { rightAction = action }
+    case .top: topAction = action
+    case .bottom: bottomAction = action
+    }
+  }
   var validFocus: Bool {
     let name = focus.trimmingCharacters(in: .whitespacesAndNewlines)
     return !name.isEmpty && !name.hasPrefix("-") && focus.utf8.count <= 512
@@ -54,8 +74,11 @@ struct Preferences: Codable, Equatable {
     t.edgeWidth = Float(edgeWidth)
     t.stepDistance = Float(stepDistance)
     t.activeArea = activeArea
-    t.topEdgeEnabled = backlight && topEdgeEnabled
-    t.bottomEdgeEnabled = bottomEdgeEnabled
+    t.leftEdgeEnabled = action(.left, backlight: backlight) != .off
+    t.rightEdgeEnabled = action(.right, backlight: backlight) != .off
+    t.topEdgeEnabled = action(.top, backlight: backlight) != .off
+    t.bottomEdgeEnabled = action(.bottom, backlight: backlight) != .off
+    t.mediaEdges = Set(Edge.allCases.filter { action($0, backlight: backlight) == .media }.map(\.zone))
     t.bottomDoubleTapPlay = bottomDoubleTapPlay
     t.preciseSliding = preciseSliding
     return t

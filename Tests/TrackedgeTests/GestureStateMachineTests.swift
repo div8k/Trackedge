@@ -305,9 +305,55 @@ final class GestureStateMachineTests: GestureTestBase {
         modifierGuardSatisfied: true, fineControlHeld: false)), [])
     }
   }
+  func testEveryEnabledEdgeSubset() {
+    let points: [(Float,Float)] = [(0,0.35),(1,0.35),(0.5,1),(0.5,0)]
+    for mask in 0..<16 {
+      var prefs = Preferences()
+      for (i,edge) in Edge.allCases.enumerated() {
+        prefs.assign(mask & (1 << i) != 0 ? .volume : .off, to: edge)
+      }
+      g.thresholds = prefs.thresholds(false)
+      for (i, edge) in Edge.allCases.enumerated() {
+        let p = TouchPoint(id: 1, x: points[i].0, y: points[i].1, size: 1, majorAxis: 2)
+        XCTAssertEqual(g.zone(p), mask & (1 << i) != 0 ? edge.zone : nil)
+      }
+    }
+  }
+  func testVerticalMediaAndHorizontalVolume() {
+    var prefs = Preferences()
+    prefs.assign(.media, to: .left)
+    prefs.assign(.volume, to: .bottom)
+    prefs.bottomDoubleTapPlay = true
+    g.thresholds = prefs.thresholds(false)
+    f(0, 0, 0.3)
+    XCTAssertEqual(f(0.08, 0, 0.5), [.swipe(zone: .leftEdge, direction: 1)])
+    f(0.1)
+    f(0.2, 0, 0.3); f(0.25); f(0.30, 0, 0.3)
+    XCTAssertEqual(f(0.35), [.doubleTap(zone: .leftEdge)])
+    f(0.45, 0.4, 0)
+    XCTAssertEqual(f(0.5, 0.5, 0), [.startSlide(zone: .bottomEdge)])
+    XCTAssertEqual(f(0.55, 0.54, 0), [.step(zone: .bottomEdge, delta: 1, fine: false)])
+  }
+  func testAssignmentsSurviveSwapAndRestore() {
+    var p = Preferences()
+    p.swapSides = true
+    p.assign(.off, to: .left)
+    p.assign(.keyboard, to: .bottom)
+    p.assign(.volume, to: .top)
+    XCTAssertEqual(p.action(.left, backlight: true), .off)
+    XCTAssertEqual(p.action(.right, backlight: true), .brightness)
+    XCTAssertEqual(p.action(.bottom, backlight: false), .off)
+    XCTAssertEqual(p.action(.top, backlight: false), .volume)
+    XCTAssertEqual(Preferences.restored(try? JSONEncoder().encode(p)), p)
+    p.swapSides = false
+    XCTAssertEqual(p.action(.right, backlight: true), .off)
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testEveryEnabledEdgeSubset() { GestureStateMachineTests().testEveryEnabledEdgeSubset() }
+@Test func testVerticalMediaAndHorizontalVolume() { GestureStateMachineTests().testVerticalMediaAndHorizontalVolume() }
+@Test func testAssignmentsSurviveSwapAndRestore() { GestureStateMachineTests().testAssignmentsSurviveSwapAndRestore() }
 @Test func testJitterCannotRenewHold() { GestureStateMachineTests().testJitterCannotRenewHold() }
 @Test func testNegativeContactReleasesSlide() { GestureStateMachineTests().testNegativeContactReleasesSlide() }
 @Test func testNewIdentifierDoesNotInheritPartialStep() { GestureStateMachineTests().testNewIdentifierDoesNotInheritPartialStep() }

@@ -1,6 +1,21 @@
 import CoreGraphics
 import Foundation
 
+enum EdgeAction: String, Codable, CaseIterable {
+  case off = "Off", volume = "Volume", brightness = "Brightness", keyboard = "Keyboard light", media = "Media"
+}
+enum Edge: String, CaseIterable {
+  case left = "Left", right = "Right", top = "Top", bottom = "Bottom"
+  var zone: TrackpadZone {
+    switch self {
+    case .left: return .leftEdge
+    case .right: return .rightEdge
+    case .top: return .topEdge
+    case .bottom: return .bottomEdge
+    }
+  }
+}
+
 enum TrackpadZone: Equatable, Hashable {
   case leftEdge, rightEdge, topEdge, bottomEdge
   case topLeftCorner, topRightCorner, bottomLeftCorner, bottomRightCorner
@@ -63,6 +78,8 @@ struct GestureThresholds: Equatable {
   var palmAxisThreshold: Float = 14.0  // Reject large palm majorAxis
   var activeYMin: Float = 0.14, activeYMax: Float = 0.86
   var activeArea: ActiveArea = .bottomThreeQuarters
+  var mediaEdges: Set<TrackpadZone> = [.bottomEdge]
+  var leftEdgeEnabled = true, rightEdgeEnabled = true
   var topEdgeEnabled: Bool = true
   var bottomEdgeEnabled: Bool = true
   var bottomDoubleTapPlay: Bool = false
@@ -120,8 +137,8 @@ struct GestureStateMachine {
       if p.y >= 1 - c { return p.x <= c ? .topLeftCorner : .topRightCorner }
     }
     if p.y >= max(c, t.activeYMin) && p.y <= min(t.activeYMax, t.activeArea.maxY(cornerSize: c)) {
-      if p.x <= w { return .leftEdge }
-      if p.x >= 1 - w { return .rightEdge }
+      if p.x <= w && t.leftEdgeEnabled { return .leftEdge }
+      if p.x >= 1 - w && t.rightEdgeEnabled { return .rightEdge }
     }
     if p.y >= 1 - w && t.topEdgeEnabled { return .topEdge }
     if p.y <= w && t.bottomEdgeEnabled { return .bottomEdge }
@@ -181,7 +198,7 @@ struct GestureStateMachine {
     case .candidate(let z, let id, let start, let time, let drift):
       guard let p else {
         state = .idle
-        guard f.modifierGuardSatisfied, z.isCorner || (z == .bottomEdge && t.bottomDoubleTapPlay), drift <= t.tapMaxMove,
+        guard f.modifierGuardSatisfied, z.isCorner || (t.mediaEdges.contains(z) && t.bottomDoubleTapPlay), drift <= t.tapMaxMove,
           (n - time) * 1000 <= t.tapMaxDurationMs + 1e-8
         else {
           pendingTap = nil
@@ -206,7 +223,7 @@ struct GestureStateMachine {
       let a = z.isVerticalEdge ? y : x
       let b = z.isVerticalEdge ? x : y
       if abs(b) > max(0.025, abs(a) * 1.2) { return cancel() }
-      if z == .bottomEdge {
+      if t.mediaEdges.contains(z) {
         if abs(a) >= t.swipeDistance {
           _ = cancel()
           return [.swipe(zone: z, direction: a > 0 ? 1 : -1)]
