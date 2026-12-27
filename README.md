@@ -24,6 +24,12 @@ A future Developer ID signed and notarized release would simplify verification. 
 - Microphone mute affects the current default input. Recheck mute after switching devices. When hardware mute is unavailable, Trackedge can restore only a level it saved for that input during this session. Otherwise use Sound settings.
 - Floating mode uses direct volume and built-in display adjustment when available. Media-key fallback may also show the system indicator.
 
+## Optional trackpad calibration
+
+Select **Calibrate This Trackpad** in setup or Tuning. Choose the pad if more than one is connected. Rest your palms for three seconds, touch both sides, slide vertically and double-tap one corner. Review the suggestions and save or reset. Actions and Pointer Hold are disabled while calibrating. Cancel, closing the menu, pausing, sleep or a device refresh discards the run.
+
+Saved profiles override width and step distance for the matching pad. Active area still limits vertical reach. Trackedge stores at most 16 profiles on this Mac, replacing the oldest saved profile first. Devices without a usable ID may share a fallback profile. A driver or connection change can require recalibration.
+
 ## Build from source for developers
 
 Open **Trackedge.xcodeproj** in Xcode 15 or newer and run the Trackedge scheme. Tests belong to the Swift package. Run the following in the repository root with Xcode selected.

@@ -7,6 +7,8 @@ final class Session: @unchecked Sendable {
   let queue = DispatchQueue(label: "dev.trackedge.gesture", qos: .userInteractive)
   let safety = SafetyWatchdog()
   var engine = GestureStateMachine()
+  var defaults = GestureThresholds()
+  var calibrated = [UInt: GestureThresholds]()
   var enabled = false, hold = false
   var modifier = 0
   var owner: UInt?
@@ -47,7 +49,10 @@ final class Session: @unchecked Sendable {
       }
       guard self.owner != nil || !points.isEmpty else { return }
       // Pending taps survive a lift, but must never span devices.
-      if self.lastDevice != id { self.engine.forceReset() }
+      if self.lastDevice != id {
+        self.engine.forceReset()
+        self.engine.thresholds = self.calibrated[id] ?? self.defaults
+      }
       self.lastDevice = id
       self.owner = id
       let allowed =
@@ -83,6 +88,7 @@ final class Session: @unchecked Sendable {
     item.button?.action = #selector(toggleMenu)
     popover.delegate = self
     popover.animates = false
+    store.startCalibration = { [weak self] in self?.beginCalibration() }
     store.closePopover = { [weak self] in self?.popover.close() }
     store.showControls = { [weak self] in
       self?.store.showingSetup = false
@@ -101,7 +107,10 @@ final class Session: @unchecked Sendable {
         session.clear()
       }
     }
-    safety.pointer.recover = { [weak self] in self?.configure() }
+    safety.pointer.recover = { [weak self] in
+      guard let self, self.store.calibration == nil else { return }
+      self.configure()
+    }
     store.update = { [weak self] in self?.configure() }
     system.hint = { [weak self] message in
       self?.store.hint = message
@@ -111,6 +120,7 @@ final class Session: @unchecked Sendable {
       DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: h)
     }
     bridge.reset = { [weak self] in
+      self?.discardCalibration()
       self?.disable()
       self?.system.haptic.reset()
     }
@@ -188,6 +198,7 @@ final class Session: @unchecked Sendable {
   }
 
   func popoverDidClose(_ notification: Notification) {
+    if store.calibration != nil { configure() }
     popover.contentViewController = nil
     store.showingSetup = false
   }
@@ -257,6 +268,45 @@ final class Session: @unchecked Sendable {
     panel.makeKeyAndOrderFront(nil)
   }
 
+  private func beginCalibration() {
+    guard store.calibration == nil, !store.prefs.isPaused, !bridge.sleeping,
+      !bridge.pads.isEmpty, AXIsProcessTrusted(), popover.isShown else { return }
+    disable()
+    let epoch = generation
+    let model = CalibrationModel(pads: bridge.pads, profiles: store.profiles, prefs: store.prefs)
+    model.finish = { [weak self, weak model] choice in
+      guard let self, let model, self.store.calibration === model, self.generation == epoch else { return }
+      if let pad = self.bridge.pads[model.selected], AXIsProcessTrusted(), !self.bridge.sleeping {
+        switch choice {
+        case .cancel: break
+        case .reset: self.store.save(nil, for: pad)
+        case .save:
+          guard model.run.step == .summary else { return }
+          self.store.save(model.run.profile, for: pad)
+        }
+      }
+      self.configure()
+    }
+    store.calibration = model
+    popover.behavior = .applicationDefined
+    bridge.receive = { [weak model] id, time, points, _, _, _ in
+      DispatchQueue.main.async { [weak model] in
+        model?.receive(id, time, points)
+      }
+    }
+    bridge.listen(true)
+    bridge.setRunning(true)
+  }
+
+  private func discardCalibration() {
+    guard let model = store.calibration else { return }
+    bridge.listen(false)
+    model.discard()
+    bridge.receive = nil
+    store.calibration = nil
+    popover.behavior = store.showingSetup ? .applicationDefined : .transient
+  }
+
   func disable() {
     reviewPanel?.close()
     reviewPanel = nil
@@ -270,6 +320,8 @@ final class Session: @unchecked Sendable {
     }
   }
   func configure() {
+    let lifting = store.calibration?.down ?? []
+    discardCalibration()
     disable()
     refreshIcon()
     let p = store.prefs
@@ -287,7 +339,11 @@ final class Session: @unchecked Sendable {
       store.warning = "Pointer Hold unavailable. Try Reset Safety or remove (−) and re-add (+) Trackedge in \(ControlPermission().title)."
     }
     session.queue.sync {
-      session.engine.thresholds = p.thresholds(store.backlight)
+      session.ignoredUntilLift = lifting
+      let base = p.thresholds(store.backlight)
+      session.defaults = base
+      session.calibrated = bridge.pads.compactMapValues { store.profiles[$0]?.applying(to: base) }
+      session.engine.thresholds = base
       session.enabled = true
       session.hold = hold
       session.modifier = p.modifierGuard

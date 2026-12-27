@@ -97,6 +97,8 @@ struct OnboardingView: View {
         if store.prefs.isPaused {
           Text("Press Play above to resume gestures.").font(.callout)
         } else if store.device.isEmpty {
+          step(3, "Optional calibration", false)
+          Button("Calibrate This Trackpad (20 s)") { store.startCalibration() }
           SlideGuide(store: store)
         }
       }

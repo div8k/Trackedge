@@ -65,6 +65,13 @@ let zones: [TrackpadZone] = [
   .topLeftCorner, .topRightCorner, .bottomLeftCorner, .bottomRightCorner,
 ]
 @MainActor final class SettingsStore: ObservableObject {
+  private(set) var profiles = CalibrationProfiles(UserDefaults.standard.data(forKey: "calibration.v1"))
+  @Published var calibration: CalibrationModel?
+  var startCalibration: () -> Void = {}
+  func save(_ profile: CalibrationProfile?, for pad: PadIdentity) {
+    profiles[pad] = profile
+    if let data = profiles.data { UserDefaults.standard.set(data, forKey: "calibration.v1") }
+  }
   @Published var progress = OnboardingProgress()
   @Published var showingSetup = false
   @Published var showConfirmation = false

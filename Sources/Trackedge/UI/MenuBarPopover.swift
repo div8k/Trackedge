@@ -9,7 +9,14 @@ struct MenuBarPopover: View {
       : store.trusted ? (store.device.isEmpty ? "Active" : "Waiting") : (store.showingSetup ? "Setup" : "Needs Permission")
   }
   var color: Color { p.isPaused ? .secondary : status == "Active" ? .green : .orange }
-  var body: some View {
+  @ViewBuilder var body: some View {
+    if let model = store.calibration {
+      CalibrationView(model: model)
+    } else {
+      controls
+    }
+  }
+  private var controls: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
         Text("Trackedge").font(.system(size: 18, weight: .bold, design: .rounded))
@@ -152,7 +159,7 @@ struct MenuBarPopover: View {
         if value.utf8.count <= 512 { store.prefs.focus = value }
       }))
     }
-    Text("Tap twice in the same corner within 320 ms. Lift your finger between taps.").font(
+    Text("Tap twice quickly in the same corner. Lift your finger between taps.").font(
       .callout
     ).foregroundStyle(.secondary)
   }
@@ -183,6 +190,12 @@ struct MenuBarPopover: View {
     }
   }
   @ViewBuilder var tuning: some View {
+    Button("Calibrate This Trackpad (20 s)") { store.startCalibration() }
+      .disabled(!store.trusted || p.isPaused || !store.device.isEmpty)
+    if store.profiles.count > 0 {
+      Text("Saved profiles override the default width and sensitivity below. Reset a profile in Calibration.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
     HStack {
       heading("Edge width")
       Spacer()

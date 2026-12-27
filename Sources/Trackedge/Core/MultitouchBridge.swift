@@ -120,6 +120,12 @@ final class MultitouchBridge {
   let getID = symbol(
     "MTDeviceGetDeviceID",
     (@convention(c) (MTDeviceRef, UnsafeMutablePointer<UInt64>) -> Int32).self)
+  let getFamily = symbol("MTDeviceGetFamilyID",
+    (@convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>) -> Int32).self)
+  let isBuiltIn = symbol("MTDeviceIsBuiltIn", (@convention(c) (MTDeviceRef) -> Bool).self)
+  let dimensions = symbol("MTDeviceGetSensorSurfaceDimensions",
+    (@convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>) -> Int32).self)
+  private(set) var pads = [UInt: PadIdentity]()
   private var running = false
   var devices: CFArray?
   var ids = [UInt: UInt64]()
@@ -177,6 +183,7 @@ final class MultitouchBridge {
     reset()
     setRunning(false)
     ids.removeAll()
+    pads.removeAll()
     devices = nil
   }
   func refresh() {
@@ -192,7 +199,13 @@ final class MultitouchBridge {
       guard let d = MTDeviceRef(mutating: CFArrayGetValueAtIndex(array, i)) else { continue }
       var id: UInt64 = 0
       if getID?(d, &id) != 0 { id = 0 }
-      ids[UInt(bitPattern: d)] = id
+      let key = UInt(bitPattern: d)
+      ids[key] = id
+      var family: Int32 = 0, width: Int32 = 0, height: Int32 = 0
+      let hasFamily = getFamily?(d, &family) == 0 && family > 0
+      let hasSize = dimensions?(d, &width, &height) == 0 && width > 0 && height > 0
+      pads[key] = PadIdentity(id: id, builtIn: isBuiltIn?(d), family: hasFamily ? family : nil,
+        width: hasSize ? width : nil, height: hasSize ? height : nil)
     }
     changed(.available(deviceCount: ids.count))
   }

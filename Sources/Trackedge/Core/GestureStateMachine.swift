@@ -61,6 +61,7 @@ struct GestureThresholds: Equatable {
   var tapMaxDurationMs: Double = 220  // Max contact duration for a valid tap
   var palmSizeThreshold: Float = 2.2  // Reject large palm contacts (totalForce)
   var palmAxisThreshold: Float = 14.0  // Reject large palm majorAxis
+  var activeYMin: Float = 0.14, activeYMax: Float = 0.86
   var activeArea: ActiveArea = .bottomThreeQuarters
   var topEdgeEnabled: Bool = true
   var bottomEdgeEnabled: Bool = true
@@ -118,7 +119,7 @@ struct GestureStateMachine {
       if p.y <= c { return p.x <= c ? .bottomLeftCorner : .bottomRightCorner }
       if p.y >= 1 - c { return p.x <= c ? .topLeftCorner : .topRightCorner }
     }
-    if p.y >= c && p.y <= t.activeArea.maxY(cornerSize: c) {
+    if p.y >= max(c, t.activeYMin) && p.y <= min(t.activeYMax, t.activeArea.maxY(cornerSize: c)) {
       if p.x <= w { return .leftEdge }
       if p.x >= 1 - w { return .rightEdge }
     }
