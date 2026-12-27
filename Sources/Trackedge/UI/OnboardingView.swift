@@ -44,12 +44,13 @@ struct OnboardingProgress {
     let assignments = Edge.allCases.map { prefs.action($0, backlight: backlight) }
     if assignments == [.brightness, .volume, backlight ? .keyboard : .off, .media] ||
        assignments == [.volume, .brightness, backlight ? .keyboard : .off, .media] {
-      let edges = prefs.swapSides ? "Left for volume, right for brightness." : "Right for volume, left for brightness."
+      let edges = assignments[0] == .volume ? "Left for volume, right for brightness." : "Right for volume, left for brightness."
       let area = prefs.activeArea == .bottomQuarter ? "just above a bottom corner" : "the lower half of either edge"
       return "\(start) up from \(area).\n\(edges)"
     }
     let guardText = prefs.modifierGuard == 1 ? "Hold Fn and " : prefs.modifierGuard == 2 ? "Hold Option and " : ""
-    guard let edge = Edge.allCases.first(where: { prefs.action($0, backlight: backlight) != .off })
+    let enabled = Edge.allCases.filter { prefs.action($0, backlight: backlight) != .off }
+    guard let edge = enabled.first(where: { prefs.action($0, backlight: backlight) != .media }) ?? enabled.first
     else { return "All edges are off. Choose an action in Edges to try a gesture." }
     let action = prefs.action(edge, backlight: backlight)
     let verb = action == .media ? "swipe" : "slide"
@@ -156,7 +157,6 @@ struct SlideGuide: View {
         }
         Text(OnboardingProgress.instruction(store.prefs, backlight: store.backlight))
           .font(.callout).fixedSize(horizontal: false, vertical: true)
-        Text("Pause anytime with ⌃⌥⌘⎋").font(.caption).foregroundStyle(.secondary)
       }.padding(11).background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
     }
   }

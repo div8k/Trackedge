@@ -167,7 +167,7 @@ struct CalibrationRun {
     switch step {
     case .edges:
       let distance = min(p.x, 1 - p.x)
-      guard distance <= 0.15, p.y > 0.14, p.y < 0.86 else { return }
+      guard p.x <= 0.12 || p.x >= 1 - Float(0.12), p.y > 0.14, p.y < 0.86 else { return }
       if p.x < 0.5 { left = true } else { right = true }
       width = max(width, distance + 0.015)
       low = min(low, s.low)

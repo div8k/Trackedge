@@ -62,9 +62,11 @@ func symbol<T>(_ name: String, _ type: T.Type) -> T? {
 // One gate per connected device and listening epoch. A queued .spent
 // acknowledgement must never suppress the contact following a lift.
 final class ContactGate: Sendable {
-  private let state = OSAllocatedUnfairLock(initialState: (cycle: 0, spent: false))
+  private let state = OSAllocatedUnfairLock(initialState: (cycle: 0, spent: false, lifted: false))
   func ticket(lift: Bool) -> Int? {
     state.withLock {
+      if lift && $0.lifted { return nil }
+      $0.lifted = lift
       if lift { $0.cycle &+= 1; $0.spent = false }
       return $0.spent ? nil : $0.cycle
     }

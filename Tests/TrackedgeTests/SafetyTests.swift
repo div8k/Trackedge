@@ -195,9 +195,62 @@ final class SafetyTests: GestureTestBase {
     XCTAssertEqual(SystemController.likelyPlayer(apps: [], audioRunning: true), false)
     XCTAssertEqual(SystemController.likelyPlayer(apps: browser, audioRunning: true), true)
   }
+  func testHeldContactCannotRearmAfterReset() {
+    let s = Session()
+    s.queue.sync { s.enabled = true }
+    func send(_ y: Float?) {
+      let points = y.map { [TouchPoint(id: 7, x: 1, y: $0, size: 1, majorAxis: 1)] } ?? []
+      s.receive(0, 1, ProcessInfo.processInfo.systemUptime, points, [])
+    }
+    send(0.3); send(0.4)
+    s.queue.sync { s.invalidateContact() }
+    send(0.45); send(0.55)
+    s.queue.sync { XCTAssertEqual(s.engine.state, .idle) }
+    send(nil); send(0.3); send(0.4)
+    s.queue.sync { XCTAssertNotNil(s.engine.slide); s.clear() }
+  }
+  func testIdleGateAndGraceTransitions() {
+    var transitions = [Bool]()
+    let s = Session()
+    s.queue.sync {
+      s.enabled = true
+      s.hold = true
+      s.holdChanged = { _, active in transitions.append(active) }
+    }
+    for y: Float? in [0.3, 0.4, 0.45, nil, 0.45, 0.5, nil] {
+      let points = y.map { [TouchPoint(id: 1, x: 1, y: $0, size: 1, majorAxis: 1)] } ?? []
+      s.receive(0, 1, ProcessInfo.processInfo.systemUptime, points, [])
+    }
+    s.queue.sync {
+      XCTAssertEqual(transitions, [true, false, true, false])
+      s.invalidateContact()
+      XCTAssertEqual(s.ignoredUntilLift.isEmpty, true)
+    }
+  }
+  func testManualAssignmentGuide() {
+    var p = Preferences()
+    p.assign(.volume, to: .left)
+    p.assign(.brightness, to: .right)
+    XCTAssertEqual(OnboardingProgress.instruction(p).contains("Left for volume"), true)
+    p.swapSides = true
+    XCTAssertEqual(OnboardingProgress.instruction(p).contains("Right for volume"), true)
+    p.assign(.media, to: .left)
+    XCTAssertEqual(OnboardingProgress.instruction(p).contains("right edge"), true)
+  }
+  func testRepeatedEmptyFramesAreInert() {
+    let gate = ContactGate()
+    XCTAssertNotNil(gate.ticket(lift: true))
+    XCTAssertEqual(gate.ticket(lift: true), nil)
+    XCTAssertNotNil(gate.ticket(lift: false))
+    XCTAssertNotNil(gate.ticket(lift: true))
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testHeldContactCannotRearmAfterReset() { SafetyTests().testHeldContactCannotRearmAfterReset() }
+@Test func testIdleGateAndGraceTransitions() { SafetyTests().testIdleGateAndGraceTransitions() }
+@Test func testManualAssignmentGuide() { SafetyTests().testManualAssignmentGuide() }
+@Test func testRepeatedEmptyFramesAreInert() { SafetyTests().testRepeatedEmptyFramesAreInert() }
 @Test func testIgnoredTrackpadNeedsOwnLift() { SafetyTests().testIgnoredTrackpadNeedsOwnLift() }
 @Test func testSpentGateCannotCrossLift() { SafetyTests().testSpentGateCannotCrossLift() }
 @Test func testInvalidPrimaryKeysAndOversizeName() { SafetyTests().testInvalidPrimaryKeysAndOversizeName() }

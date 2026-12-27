@@ -6,6 +6,7 @@ final class SafetyWatchdog {
   let pointer = PointerFreezer()
   private let limit = OSAllocatedUnfairLock(initialState: 0.0)
   private var timer: DispatchSourceTimer?
+  var checkTrust: @Sendable () -> Void = {}
   var expired: (Double) -> Void = { _ in }
   func stillExpired(_ end: Double) -> Bool { limit.withLock { $0 == end && end > 0 } }
   func update(_ slide: SlideContext?, frame: Double, hold: Bool) {
@@ -29,7 +30,7 @@ final class SafetyWatchdog {
           gate.release()
           return deadline
         }
-        if let due { self.expired(due) }
+        if let due { self.expired(due) } else { self.checkTrust() }
       }
       timer = t
       t.resume()

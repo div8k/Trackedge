@@ -95,18 +95,20 @@ let zones: [TrackpadZone] = [
     profiles[pad] = profile
     if let data = profiles.data { UserDefaults.standard.set(data, forKey: "calibration.v1") }
   }
+  var hotkeyAvailable = false
   @Published var progress = OnboardingProgress()
   @Published var showingSetup = false
   @Published var showConfirmation = false
   var closePopover: () -> Void = {}
   var showControls: () -> Void = {}
   @Published var tab = 0
-  @Published var monitor: Any?
+  var monitor: Any?
   @Published var recording: Int?
 
   @AppStorage("preferences.v1") private var data = Data()
   @Published var prefs = Preferences() {
     didSet {
+      guard prefs != oldValue else { return }
       data = (try? JSONEncoder().encode(prefs)) ?? Data()
       update()
     }

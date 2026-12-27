@@ -4,7 +4,15 @@ import os
 // Port installation and recovery are main-thread only. The gesture and
 // watchdog queues share only the locked deadline.
 final class PointerFreezer: Sendable {
-  nonisolated init() {}
+  // Coalesce the exceptional notification outside the event callback.
+  private let recovery = DispatchSource.makeUserDataAddSource(queue: .main)
+  nonisolated init() {
+    recovery.setEventHandler { [weak self] in
+      MainActor.assumeIsolated { self?.recover() }
+    }
+    recovery.resume()
+  }
+  deinit { recovery.cancel() }
   @MainActor private var tap: CFMachPort?
   private let deadline = OSAllocatedUnfairLock(initialState: 0.0)
   @MainActor var recover: () -> Void = {}
@@ -15,7 +23,6 @@ final class PointerFreezer: Sendable {
     return deadline.withLockIfAvailable { $0 > now } ?? false
   }
   @MainActor func enable(_ on: Bool) -> Bool {
-    release()
     if let tap, !CFMachPortIsValid(tap) { self.tap = nil }
     if on && tap == nil {
       let mask: CGEventMask =
@@ -25,10 +32,11 @@ final class PointerFreezer: Sendable {
           tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
           eventsOfInterest: mask,
           callback: { _, type, event, context in
-            let owner = Unmanaged<PointerFreezer>.fromOpaque(context!).takeUnretainedValue()
+            guard let context else { return Unmanaged.passUnretained(event) }
+            let owner = Unmanaged<PointerFreezer>.fromOpaque(context).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-              owner.release()
-              DispatchQueue.main.async { owner.recover() }
+              _ = owner.deadline.withLockIfAvailable { $0 = 0 }
+              owner.recovery.add(data: 1)
             } else if (type == .mouseMoved || type == .leftMouseDragged) && owner.suppress {
               return nil
             }

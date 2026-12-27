@@ -52,6 +52,7 @@ import SwiftUI
 
 struct CalibrationView: View {
   @ObservedObject var model: CalibrationModel
+  let hotkeyAvailable: Bool
   private var run: CalibrationRun { model.run }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -86,7 +87,7 @@ struct CalibrationView: View {
           }
       case .edges:
         Text("2 · Reach the edges").bold()
-        Text("Touch each side between the corners, lifting between touches. A short slide works too.")
+        Text("Touch each side between the corners. Lift between touches. If a check stays empty, move closer to the edge.")
         HStack { mark("Left", run.left); Spacer(); mark("Right", run.right) }
       case .slide:
         Text("3 · Find your pace").bold()
@@ -112,7 +113,9 @@ struct CalibrationView: View {
         Button("Reset to Defaults") { model.finish(.reset) }
       }
       Divider()
-      Text("Actions and Pointer Hold are off during calibration. Pause with ⌃⌥⌘⎋.")
+      Text(hotkeyAvailable
+        ? "Actions and Pointer Hold are off during calibration. Pause with ⌃⌥⌘⎋."
+        : "Actions and Pointer Hold are off. Emergency shortcut unavailable. Choose Cancel to exit.")
         .font(.caption).foregroundStyle(.secondary)
     }.padding(16).frame(width: 320)
       .task {

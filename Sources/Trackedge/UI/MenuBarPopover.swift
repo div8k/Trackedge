@@ -11,7 +11,7 @@ struct MenuBarPopover: View {
   var color: Color { p.isPaused ? .secondary : status == "Active" ? .green : .orange }
   @ViewBuilder var body: some View {
     if let model = store.calibration {
-      CalibrationView(model: model)
+      CalibrationView(model: model, hotkeyAvailable: store.hotkeyAvailable)
     } else {
       controls
     }
@@ -30,7 +30,7 @@ struct MenuBarPopover: View {
           store.prefs.isPaused.toggle()
         } label: {
           Image(systemName: p.isPaused ? "play.fill" : "pause.fill")
-        }.help(p.isPaused ? "Resume" : "Pause")
+        }.help(p.isPaused ? "Resume" : "Pause").accessibilityLabel(p.isPaused ? "Resume" : "Pause")
         if store.showingSetup {
           Button { store.closePopover() } label: { Image(systemName: "xmark") }
             .buttonStyle(.plain).help("Close welcome").accessibilityLabel("Close welcome")
@@ -65,7 +65,7 @@ struct MenuBarPopover: View {
       }
       Divider()
       HStack {
-        Text("Emergency Pause  ⌃⌥⌘⎋").font(.caption).foregroundStyle(.secondary)
+        Text(store.hotkeyAvailable ? "Emergency Pause  ⌃⌥⌘⎋" : "Pause from this menu").font(.caption).foregroundStyle(.secondary)
         Spacer()
         Button("Quit Trackedge") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.callout)
       }

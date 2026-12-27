@@ -15,9 +15,27 @@ final class Session: @unchecked Sendable {
   var ignoredUntilLift = Set<UInt>()
   private var lastDevice: UInt?
   var generation = 0
+  private var requestingHold = false
+  var holdChanged: (Int, Bool) -> Void = { _, _ in }
+  private func requestHold(_ next: Bool) {
+    guard next != requestingHold else { return }
+    requestingHold = next
+    holdChanged(generation, next)
+  }
+  // A reset must not convert an existing drag into a fresh edge landing.
+  func invalidateContact() {
+    if let owner {
+      switch engine.state {
+      case .candidate, .sliding, .spent: ignoredUntilLift.insert(owner)
+      case .idle, .lost: break
+      }
+    }
+    clear()
+  }
   var deliver: ([GestureOutput], UInt, Int, Double) -> Void = { _, _, _, _ in }
   func clear() {
     safety.stop()
+    requestHold(false)
     engine.forceReset()
     owner = nil
     lastDevice = nil
@@ -64,6 +82,7 @@ final class Session: @unchecked Sendable {
       let sliding: Bool
       if case .sliding = self.engine.state { sliding = true } else { sliding = false }
       self.safety.update(self.engine.slide, frame: now, hold: sliding && self.hold)
+      self.requestHold(sliding && self.hold)
       if case .lost(_, let since) = self.engine.state, since == now {
         self.queue.asyncAfter(deadline: .now() + 0.181) {
           if case .lost(_, let stamp) = self.engine.state, stamp == since { self.clear() }
@@ -81,7 +100,7 @@ final class Session: @unchecked Sendable {
   private var reviewPanel: NSPanel?
   private lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let popover = NSPopover()
-  var hotkey = false, generation = 0
+  var generation = 0
   var hide: DispatchWorkItem?
   func applicationDidFinishLaunching(_ notification: Notification) {
     item.button?.target = self
@@ -100,15 +119,37 @@ final class Session: @unchecked Sendable {
       _ = self?.session.safety.pointer.enable(false)
       self?.store.prefs.isPaused = true
     }
-    hotkey = safety.install()
+    store.hotkeyAvailable = safety.install()
+    // The tap is disabled at idle. The serial recognizer transitions it
+    // only on entry/exit, never for every HID frame.
+    session.holdChanged = { [weak self] epoch, active in
+      DispatchQueue.main.async {
+        guard let self, epoch == self.generation, self.store.calibration == nil else { return }
+        let pointer = self.session.safety.pointer
+        if active && !AXIsProcessTrusted() { self.configure(); return }
+        if !pointer.enable(active) && active {
+          pointer.release()
+          self.session.queue.sync { self.session.hold = false }
+          self.store.warning = "Pointer Hold unavailable. Try Reset Safety or remove (−) and re-add (+) Trackedge in \(ControlPermission().title)."
+        }
+      }
+    }
+    // Coalesce trust checks on main. Never block the deadline timer on AX.
+    let probe = DispatchSource.makeUserDataAddSource(queue: .main)
+    probe.setEventHandler { [weak self] in
+      guard let self, self.store.trusted, !AXIsProcessTrusted() else { return }
+      self.configure()
+    }
+    probe.resume()
+    safety.checkTrust = { probe.add(data: 1) }
     safety.expired = { [weak session] end in
       session?.queue.async { [weak session] in
         guard let session, session.safety.stillExpired(end) else { return }
-        session.clear()
+        session.invalidateContact()
       }
     }
     safety.pointer.recover = { [weak self] in
-      guard let self, self.store.calibration == nil else { return }
+      guard let self, self.store.calibration == nil, self.reviewPanel == nil else { return }
       self.configure()
     }
     store.update = { [weak self] in self?.configure() }
@@ -121,7 +162,7 @@ final class Session: @unchecked Sendable {
     }
     bridge.reset = { [weak self] in
       self?.discardCalibration()
-      self?.disable()
+      self?.disable(keepingContact: false)
       self?.system.haptic.reset()
     }
     bridge.changed = { [weak self] state in
@@ -273,7 +314,7 @@ final class Session: @unchecked Sendable {
   private func beginCalibration() {
     guard store.calibration == nil, !store.prefs.isPaused, !bridge.sleeping,
       !bridge.pads.isEmpty, AXIsProcessTrusted(), popover.isShown else { return }
-    disable()
+    disable(keepingContact: false)
     let epoch = generation
     let model = CalibrationModel(pads: bridge.pads, profiles: store.profiles, prefs: store.prefs)
     model.finish = { [weak self, weak model] choice in
@@ -309,7 +350,7 @@ final class Session: @unchecked Sendable {
     popover.behavior = store.showingSetup ? .applicationDefined : .transient
   }
 
-  func disable() {
+  func disable(keepingContact: Bool = true) {
     reviewPanel?.close()
     reviewPanel = nil
     bridge.listen(false)
@@ -317,8 +358,8 @@ final class Session: @unchecked Sendable {
     _ = session.safety.pointer.enable(false)
     session.queue.sync {
       session.enabled = false
-      session.ignoredUntilLift.removeAll()
-      session.clear()
+      session.invalidateContact()
+      if !keepingContact { session.ignoredUntilLift.removeAll() }
     }
   }
   func configure() {
@@ -331,17 +372,16 @@ final class Session: @unchecked Sendable {
     NSApp.appearance =
       p.appearance == 0 ? nil : NSAppearance(named: p.appearance == 1 ? .aqua : .darkAqua)
     store.trusted = AXIsProcessTrusted()
+    let hotkey = store.hotkeyAvailable
     store.warning = hotkey ? "" : "Emergency shortcut unavailable. Pointer Hold is off."
     guard store.trusted, !p.isPaused, !bridge.sleeping, !bridge.ids.isEmpty else {
+      session.queue.sync { session.ignoredUntilLift.removeAll() }
       bridge.setRunning(false)
       return
     }
-    let hold = hotkey && p.pointerHold && session.safety.pointer.enable(true)
-    if hotkey && p.pointerHold && !hold {
-      store.warning = "Pointer Hold unavailable. Try Reset Safety or remove (−) and re-add (+) Trackedge in \(ControlPermission().title)."
-    }
+    let hold = hotkey && p.pointerHold
     session.queue.sync {
-      session.ignoredUntilLift = lifting
+      session.ignoredUntilLift.formUnion(lifting)
       let base = p.thresholds(store.backlight)
       session.defaults = base
       session.calibrated = bridge.pads.compactMapValues { store.profiles[$0]?.applying(to: base) }

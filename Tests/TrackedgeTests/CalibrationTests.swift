@@ -122,9 +122,25 @@ final class CalibrationTests: GestureTestBase {
       XCTAssertEqual(m.down.isEmpty, true)
     }
   }
+  func testEdgeCaptureMatchesRuntimeBounds() {
+    var r = CalibrationRun()
+    r.start(at: 0)
+    r.finishPalms(at: 3)
+    for (i,x) in [Float(0.13),0.87,0.12,0.88].enumerated() {
+      r.consume([point(x, 0.4)], at: 4 + Double(i))
+      r.consume([], at: 4.1 + Double(i))
+      XCTAssertEqual(r.left, i >= 2)
+      XCTAssertEqual(r.right, i == 3)
+    }
+    var g = GestureStateMachine()
+    g.thresholds = r.profile.applying(to: g.thresholds)
+    XCTAssertEqual(g.zone(point(0.12, 0.4)), .leftEdge)
+    XCTAssertEqual(g.zone(point(0.88, 0.4)), .rightEdge)
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testEdgeCaptureMatchesRuntimeBounds() { CalibrationTests().testEdgeCaptureMatchesRuntimeBounds() }
 @Test func testInvalidNumbersReturnDefaults() { CalibrationTests().testInvalidNumbersReturnDefaults() }
 @Test func testClampAndIntersect() { CalibrationTests().testClampAndIntersect() }
 @Test func testStorageLimitAndDeviceIsolation() { CalibrationTests().testStorageLimitAndDeviceIsolation() }
