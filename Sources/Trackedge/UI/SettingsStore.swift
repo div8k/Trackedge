@@ -65,6 +65,11 @@ let zones: [TrackpadZone] = [
   .topLeftCorner, .topRightCorner, .bottomLeftCorner, .bottomRightCorner,
 ]
 @MainActor final class SettingsStore: ObservableObject {
+  @Published var progress = OnboardingProgress()
+  @Published var showingSetup = false
+  @Published var showConfirmation = false
+  var closePopover: () -> Void = {}
+  var showControls: () -> Void = {}
   @Published var tab = 0
   @Published var monitor: Any?
   @Published var recording: Int?

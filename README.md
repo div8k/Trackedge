@@ -6,11 +6,13 @@ Turn the edges of your Mac trackpad into volume, brightness, keyboard lighting a
 
 1. Download the app ZIP from [Releases](https://github.com/div8k/Trackedge/releases) when available. Unzip it and drag **Trackedge.app** to **Applications**. If there is no app ZIP yet, use the developer instructions below.
 2. Open Trackedge from Applications. Builds are currently ad-hoc signed. If macOS asks for verification, check the source first. Only for a build you trust, use **System Settings → Privacy & Security → Open Anyway** if offered. See [Apple’s instructions](https://support.apple.com/en-us/102445). Never override a malware warning.
-3. Click the hand-and-rectangle icon in the menu bar. Trackedge has no Dock icon. Click **Open System Settings**, enable Trackedge under **Accessibility**, then reopen the menu and look for **Active**.
+3. The welcome opens once. Click **Open System Settings**, then allow Trackedge manually in **Privacy & Security**. Use **Accessibility** on macOS 13–26, **Device Control and Data Access** on 27.0–27.2 or **System & App Protection Override** on 27.3 and later. Grant only access you trust. A menu bar Live Activity may appear when Trackedge controls an app. See [Apple’s permission guide](https://support.apple.com/en-us/149699).
+
+Look for the green check. To return, click the hand-and-rectangle icon in the menu bar. Trackedge has no Dock icon. The first slide that sends an adjustment briefly changes the icon to a checkmark.
 
 Try sliding up the right edge for volume or the left edge for brightness. Start between corners in the lower three quarters of the pad. Press **Control + Option + Command + Escape** to pause. If that shortcut is unavailable, Pointer Hold stays off and you can pause from the menu.
 
-If the menu reports Pointer Hold unavailable after an update, try **Reset Safety**. If that fails, quit Trackedge, remove its old entry with **−** under Accessibility, add the copy in Applications with **+**, and open it again.
+If the menu reports Pointer Hold unavailable after an update, try **Reset Safety**. If that fails, quit Trackedge, remove its old entry with **−** in the permission pane above, add the copy in Applications with **+**, and open it again.
 
 A future Developer ID signed and notarized release would simplify verification. A Homebrew cask could simplify installation. Neither is currently offered, and a cask by itself would not replace notarization.
 

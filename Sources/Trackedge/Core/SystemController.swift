@@ -26,7 +26,7 @@ struct RecordedShortcut: Codable, Equatable {
 }
 
 @MainActor final class SystemController {
-  func postMediaKey(_ key: MediaKey, fineQuarterStep: Bool = false) {
+  @discardableResult func postMediaKey(_ key: MediaKey, fineQuarterStep: Bool = false) -> Bool {
     let flags: NSEvent.ModifierFlags = fineQuarterStep ? [.shift, .option] : []
     for keyState in [0x0A, 0x0B] {  // 0x0A = keyDown, 0x0B = keyUp
       let data1 = (key.rawValue << 16) | (keyState << 8)
@@ -42,9 +42,10 @@ struct RecordedShortcut: Codable, Equatable {
           data1: data1,
           data2: -1
         ), let cgEvent = nsEvent.cgEvent
-      else { continue }
+      else { return false }
       cgEvent.post(tap: .cghidEventTap)
     }
+    return true
   }
 
   func synthesizeShortcut(keyCode: CGKeyCode, flags: CGEventFlags) {
@@ -215,7 +216,7 @@ struct RecordedShortcut: Codable, Equatable {
     var level: Float = 0
     return call(builtIn, &level) == 0 ? level : nil
   }
-  func step(_ zone: TrackpadZone, _ delta: Int, _ fine: Bool, _ p: Preferences, _ device: UInt64) {
+  func step(_ zone: TrackpadZone, _ delta: Int, _ fine: Bool, _ p: Preferences, _ device: UInt64) -> Bool {
     let up = delta > 0
     let keyboard = zone == .topEdge
     let volume = !keyboard && ((zone == .rightEdge) != p.swapSides)
@@ -236,15 +237,16 @@ struct RecordedShortcut: Codable, Equatable {
       if volume ? write(id, v, scope, next.bitPattern) : brightness(next) != nil {
         hud.show(icon, name, next)
         haptic.tick(device, [0, 3, 4, 6][p.hapticStrength])
-        return
+        return true
       }
     }
-    postMediaKey(key, fineQuarterStep: fine && !keyboard)
+    guard postMediaKey(key, fineQuarterStep: fine && !keyboard) else { return false }
     haptic.tick(device, [0, 3, 4, 6][p.hapticStrength])
     if p.hudStyle != 0 {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) {
         self.hud.show(icon, name + (up ? " ↑" : " ↓"), level())
       }
     }
+    return true
   }
 }

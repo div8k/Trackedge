@@ -6,7 +6,7 @@ struct MenuBarPopover: View {
   var status: String {
     p.isPaused
       ? "Paused"
-      : store.trusted ? (store.device.isEmpty ? "Active" : "Waiting") : "Needs Permission"
+      : store.trusted ? (store.device.isEmpty ? "Active" : "Waiting") : (store.showingSetup ? "Setup" : "Needs Permission")
   }
   var color: Color { p.isPaused ? .secondary : status == "Active" ? .green : .orange }
   var body: some View {
@@ -24,20 +24,38 @@ struct MenuBarPopover: View {
         } label: {
           Image(systemName: p.isPaused ? "play.fill" : "pause.fill")
         }.help(p.isPaused ? "Resume" : "Pause")
+        if store.showingSetup {
+          Button { store.closePopover() } label: { Image(systemName: "xmark") }
+            .buttonStyle(.plain).help("Close welcome").accessibilityLabel("Close welcome")
+        }
       }
-      if !store.trusted { OnboardingView(store: store) }
+      if store.showingSetup {
+        OnboardingView(store: store)
+      } else if !store.trusted {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("\(ControlPermission().directions)").font(.callout)
+          PermissionButton()
+        }
+      } else if !p.isPaused && store.device.isEmpty {
+        SlideGuide(store: store)
+      }
       ForEach([store.device, store.warning, store.hint].filter { !$0.isEmpty }, id: \.self) {
         Text($0).font(.callout).foregroundStyle(.orange)
       }
-      segments($store.tab, ["Edges", "Corners", "Tuning", "System"])
-      VStack(alignment: .leading, spacing: 11) {
-        switch store.tab {
-        case 0: edges
-        case 1: corners
-        case 2: tuning
-        default: system
-        }
-      }.toggleStyle(RowSwitch()).controlSize(.small)
+      if store.showingSetup {
+        Button("Show controls") { store.showControls() }
+          .frame(maxWidth: .infinity)
+      } else {
+        segments($store.tab, ["Edges", "Corners", "Tuning", "System"])
+        VStack(alignment: .leading, spacing: 11) {
+          switch store.tab {
+          case 0: edges
+          case 1: corners
+          case 2: tuning
+          default: system
+          }
+        }.toggleStyle(RowSwitch()).controlSize(.small)
+      }
       Divider()
       HStack {
         Text("Emergency Pause  ⌃⌥⌘⎋").font(.caption).foregroundStyle(.secondary)
@@ -45,7 +63,13 @@ struct MenuBarPopover: View {
         Button("Quit Trackedge") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.callout)
       }
     }.padding(15).frame(width: 320)
-      .onAppear { store.update() }
+      .task(id: store.trusted) {
+        guard !store.trusted else { return }
+        while !Task.isCancelled {
+          if AXIsProcessTrusted() { store.update(); return }
+          do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+        }
+      }
       .onChange(of: store.tab) { _ in cancel() }
       .onDisappear { cancel() }
   }

@@ -58,15 +58,26 @@ final class Session: @unchecked Sendable {
     }
   }
 }
-@MainActor final class Coordinator: NSObject, NSApplicationDelegate {
-  static let sharedStore = SettingsStore()
-  let store = Coordinator.sharedStore, bridge = MultitouchBridge(), session = Session(),
+@MainActor final class Coordinator: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+  let store = SettingsStore(), bridge = MultitouchBridge(), session = Session(),
     system = SystemController()
   private var approvals = SessionApprovals()
   private var reviewPanel: NSPanel?
+  private lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  private let popover = NSPopover()
   var hotkey = false, generation = 0
   var hide: DispatchWorkItem?
   func applicationDidFinishLaunching(_ notification: Notification) {
+    item.button?.target = self
+    item.button?.action = #selector(toggleMenu)
+    popover.delegate = self
+    popover.animates = false
+    store.closePopover = { [weak self] in self?.popover.close() }
+    store.showControls = { [weak self] in
+      self?.store.showingSetup = false
+      self?.popover.behavior = .transient
+    }
+    refreshIcon()
     let safety = session.safety
     safety.pause = { [weak self] in
       _ = self?.session.safety.pointer.enable(false)
@@ -112,7 +123,11 @@ final class Session: @unchecked Sendable {
         let p = self.store.prefs
         for e in events {
           switch e {
-          case .step(let z, let d, let f): self.system.step(z, d, f, p, self.bridge.ids[id] ?? 0)
+          case .step(let z, let d, let f):
+            let sent = self.system.step(z, d, f, p, self.bridge.ids[id] ?? 0)
+            if !self.store.progress.confirmed, self.store.progress.confirmStep(dispatched: sent) {
+              self.confirmFirstSlide()
+            }
           case .swipe(_, let d): self.system.action(Corner(action: d > 0 ? .next : .previous), p)
           case .doubleTap(let z):
             if let i = zones.firstIndex(of: z) {
@@ -126,6 +141,61 @@ final class Session: @unchecked Sendable {
       }
     }
     bridge.observe()
+    if !store.progress.welcomed { scheduleWelcome() }
+  }
+
+  // The status item's window can attach after applicationDidFinishLaunching.
+  // Bound retries to startup and only persist success in popoverDidShow.
+  private func scheduleWelcome(attempts: Int = 8) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+      guard let self, !self.store.progress.welcomed, !self.popover.isShown,
+        self.reviewPanel == nil else { return }
+      if self.item.button?.window != nil { self.openMenu() }
+      if attempts > 1 && !self.popover.isShown { self.scheduleWelcome(attempts: attempts - 1) }
+    }
+  }
+
+  @objc private func toggleMenu() {
+    if popover.isShown { popover.close() } else { openMenu() }
+  }
+
+  private func openMenu() {
+    guard let button = item.button, !popover.isShown else { return }
+    if store.trusted != AXIsProcessTrusted() { configure() }
+    store.showingSetup = !store.progress.welcomed || !store.trusted
+    // Setup stays visible while the user switches to System Settings.
+    popover.behavior = store.showingSetup ? .applicationDefined : .transient
+    let host = NSHostingController(rootView: MenuBarPopover(store: store))
+    host.sizingOptions = [.preferredContentSize]
+    popover.contentViewController = host
+    popover.contentSize = host.view.fittingSize
+    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+  }
+
+  func popoverDidShow(_ notification: Notification) {
+    if store.showingSetup && !store.progress.welcomed { store.progress.didShowWelcome() }
+  }
+
+  func popoverDidClose(_ notification: Notification) {
+    popover.contentViewController = nil
+    store.showingSetup = false
+  }
+
+  private func refreshIcon() {
+    let symbol = store.prefs.isPaused ? "pause.circle" :
+      store.showConfirmation ? "checkmark.circle.fill" : "rectangle.and.hand.point.up.left"
+    item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Trackedge")
+    item.button?.toolTip = store.prefs.isPaused ? "Trackedge paused" :
+      store.showConfirmation ? "Trackedge · First slide detected" : "Trackedge"
+  }
+
+  private func confirmFirstSlide() {
+    store.showConfirmation = true
+    refreshIcon()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+      self?.store.showConfirmation = false
+      self?.refreshIcon()
+    }
   }
   private func handleCorner(_ i: Int, _ prefs: Preferences) {
     let corner = prefs.corners[i]
@@ -143,6 +213,7 @@ final class Session: @unchecked Sendable {
       return
     }
     // No modal loop, no replay and no input suppression during consent.
+    popover.close()
     disable()
     let token = generation
     let finish: (Bool) -> Void = { [weak self] allow in
@@ -188,6 +259,7 @@ final class Session: @unchecked Sendable {
   }
   func configure() {
     disable()
+    refreshIcon()
     let p = store.prefs
     approvals.reconcile(p)
     NSApp.appearance =
@@ -200,7 +272,7 @@ final class Session: @unchecked Sendable {
     }
     let hold = hotkey && p.pointerHold && session.safety.pointer.enable(true)
     if hotkey && p.pointerHold && !hold {
-      store.warning = "Pointer Hold unavailable. Try Reset Safety."
+      store.warning = "Pointer Hold unavailable. Try Reset Safety or remove (−) and re-add (+) Trackedge in \(ControlPermission().title)."
     }
     session.queue.sync {
       session.engine.thresholds = p.thresholds(store.backlight)
@@ -216,16 +288,12 @@ final class Session: @unchecked Sendable {
   }
   func applicationWillTerminate(_ notification: Notification) { bridge.stopAll() }
 }
-@main struct TrackedgeApp: App {
-  @NSApplicationDelegateAdaptor(Coordinator.self) var coordinator
-  @ObservedObject var store = Coordinator.sharedStore
-  var body: some Scene {
-    MenuBarExtra {
-      MenuBarPopover(store: store)
-    } label: {
-      Image(systemName: store.prefs.isPaused ? "pause.circle" : "rectangle.and.hand.point.up.left")
-        .accessibilityLabel("Trackedge")
-    }
-    .menuBarExtraStyle(.window)
+
+@main struct TrackedgeApp {
+  @MainActor static func main() {
+    let app = NSApplication.shared
+    let coordinator = Coordinator()
+    app.delegate = coordinator
+    withExtendedLifetime(coordinator) { app.run() }
   }
 }

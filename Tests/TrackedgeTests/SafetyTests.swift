@@ -118,9 +118,55 @@ final class SafetyTests: GestureTestBase {
       XCTAssertEqual(prefs.validFocus, false)
     }
   }
+  func testWelcomeRecordedOnlyAfterDisplay() {
+    let name = UUID().uuidString, d = UserDefaults(suiteName: name)!
+    defer { d.removePersistentDomain(forName: name) }
+    var progress = OnboardingProgress(defaults: d)
+    XCTAssertEqual(OnboardingProgress(defaults: d).welcomed, false)
+    progress.didShowWelcome()
+    XCTAssertEqual(OnboardingProgress(defaults: d).welcomed, true)
+  }
+  func testSlideConfirmationNeedsDispatchAndSurvivesRelaunch() {
+    let name = UUID().uuidString, d = UserDefaults(suiteName: name)!
+    defer { d.removePersistentDomain(forName: name) }
+    var p = OnboardingProgress(defaults: d)
+    XCTAssertEqual(p.confirmStep(dispatched: false), false)
+    XCTAssertEqual(p.offerTips, true)
+    p.dismissTips()
+    XCTAssertEqual(OnboardingProgress(defaults: d).offerTips, false)
+    XCTAssertEqual(p.confirmStep(dispatched: true), true)
+    var second = OnboardingProgress(defaults: d)
+    XCTAssertEqual(second.confirmStep(dispatched: true), false)
+  }
+  func testApplicationsPathBoundary() {
+    for path in ["/Applications/", "/Users/test/Applications/", "/Applications-old/", "/Volumes/Setup/", "/tmp/"] {
+      let p = OnboardingProgress(bundle: URL(fileURLWithPath: path + "Trackedge.app"),
+        home: URL(fileURLWithPath: "/Users/test"))
+      XCTAssertEqual(p.inApplications, path.hasSuffix("/Applications/"))
+    }
+  }
+  func testPermissionByVersion() {
+    for (major, minor, pane) in [(13,0,ControlPermission.accessibility), (26,5,.accessibility),
+                                 (27,0,.deviceControl), (27,2,.deviceControl), (27,3,.override)] {
+      XCTAssertEqual(ControlPermission(.init(majorVersion: major, minorVersion: minor, patchVersion: 0)), pane)
+    }
+  }
+  func testGuideUsesActualPreferences() {
+    var p = Preferences()
+    p.swapSides = true
+    p.modifierGuard = 2
+    p.activeArea = .bottomQuarter
+    let text = OnboardingProgress.instruction(p)
+    XCTAssertEqual(text.contains("Left for volume") && text.contains("Option") && text.contains("corner"), true)
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testWelcomeRecordedOnlyAfterDisplay() { SafetyTests().testWelcomeRecordedOnlyAfterDisplay() }
+@Test func testSlideConfirmationNeedsDispatchAndSurvivesRelaunch() { SafetyTests().testSlideConfirmationNeedsDispatchAndSurvivesRelaunch() }
+@Test func testApplicationsPathBoundary() { SafetyTests().testApplicationsPathBoundary() }
+@Test func testPermissionByVersion() { SafetyTests().testPermissionByVersion() }
+@Test func testGuideUsesActualPreferences() { SafetyTests().testGuideUsesActualPreferences() }
 @Test func testTapPairCannotCrossDevices() { SafetyTests().testTapPairCannotCrossDevices() }
 // Standalone Command Line Tools ship Swift Testing without XCTest.
 @Test func testSettingsBoundary() { SafetyTests().testSettingsBoundary() }
