@@ -59,25 +59,49 @@ func symbol<T>(_ name: String, _ type: T.Type) -> T? {
   guard let h = mtHandle.withLockUnchecked({ $0 }), let f = dlsym(h, name) else { return nil }
   return unsafeBitCast(f, to: T.self)
 }
-typealias FrameSink = @Sendable (UInt, Double, [TouchPoint], CGEventFlags) -> Void
-private let sink = OSAllocatedUnfairLock<FrameSink?>(initialState: nil)
+// One gate per connected device and listening epoch. A queued .spent
+// acknowledgement must never suppress the contact following a lift.
+final class ContactGate: Sendable {
+  private let state = OSAllocatedUnfairLock(initialState: (cycle: 0, spent: false))
+  func ticket(lift: Bool) -> Int? {
+    state.withLock {
+      if lift { $0.cycle &+= 1; $0.spent = false }
+      return $0.spent ? nil : $0.cycle
+    }
+  }
+  func markSpent(_ ticket: Int) {
+    state.withLock { if $0.cycle == ticket { $0.spent = true } }
+  }
+}
+typealias FrameSink = @Sendable (UInt, Double, [TouchPoint], CGEventFlags, ContactGate, Int) -> Void
+private struct Route: Sendable {
+  let send: FrameSink
+  let gates: [UInt: ContactGate]
+}
+private let sink = OSAllocatedUnfairLock<Route?>(initialState: nil)
 private let callback: MTContactCallback = { device, buffer, count, _, _ in
-  guard let device, (0...64).contains(count), count == 0 || buffer != nil, let send = sink.withLock({ $0 }) else { return 0 }
-  var points = [TouchPoint]()
+  guard let device, (0...64).contains(count), count == 0 || buffer != nil,
+    let route = sink.withLock({ $0 }) else { return 0 }
+  let id = UInt(bitPattern: device)
+  guard let gate = route.gates[id] else { return 0 }
+  var first: TouchPoint?, second: TouchPoint?
   if let buffer {
     let contacts = buffer.assumingMemoryBound(to: MTTouch.self)
     for i in 0..<Int(count) {
       let t = contacts[i]
       guard t.state == 4 || t.state == 3 else { continue }
       let p = t.normalizedVector.position
-      points.append(
-        .init(id: t.identifier, x: p.x, y: p.y, size: t.totalForce, majorAxis: t.majorAxis))
-      if points.count == 2 { break }
+      let point = TouchPoint(id: t.identifier, x: p.x, y: p.y, size: t.totalForce, majorAxis: t.majorAxis)
+      if first == nil { first = point }
+      else { second = point; break }
     }
   }
-  send(
-    UInt(bitPattern: device), ProcessInfo.processInfo.systemUptime, points,
-    CGEventSource.flagsState(.combinedSessionState))
+  guard let ticket = gate.ticket(lift: first == nil) else { return 0 }
+  var points = [TouchPoint]()
+  if let first { points.append(first) }
+  if let second { points.append(second) }
+  route.send(id, ProcessInfo.processInfo.systemUptime, points,
+    CGEventSource.flagsState(.combinedSessionState), gate, ticket)
   return 0
 }
 private func drain(_ iterator: io_iterator_t) {
@@ -167,7 +191,7 @@ final class MultitouchBridge {
     for i in 0..<CFArrayGetCount(array) {
       guard let d = MTDeviceRef(mutating: CFArrayGetValueAtIndex(array, i)) else { continue }
       var id: UInt64 = 0
-      _ = getID?(d, &id)
+      if getID?(d, &id) != 0 { id = 0 }
       ids[UInt(bitPattern: d)] = id
     }
     changed(.available(deviceCount: ids.count))
@@ -187,7 +211,7 @@ final class MultitouchBridge {
     }
   }
   func listen(_ enabled: Bool) {
-    let destination = enabled ? receive : nil
+    let destination = enabled ? receive.map { Route(send: $0, gates: ids.mapValues { _ in ContactGate() }) } : nil
     sink.withLock { $0 = destination }
   }
   deinit {

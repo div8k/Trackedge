@@ -10,6 +10,7 @@ final class Session: @unchecked Sendable {
   var enabled = false, hold = false
   var modifier = 0
   var owner: UInt?
+  var ignoredUntilLift = Set<UInt>()
   private var lastDevice: UInt?
   var generation = 0
   var deliver: ([GestureOutput], UInt, Int, Double) -> Void = { _, _, _, _ in }
@@ -19,9 +20,20 @@ final class Session: @unchecked Sendable {
     owner = nil
     lastDevice = nil
   }
-  func receive(_ epoch: Int, _ id: UInt, _ now: Double, _ points: [TouchPoint], _ flags: CGEventFlags) {
+  func receive(_ epoch: Int, _ id: UInt, _ now: Double, _ points: [TouchPoint], _ flags: CGEventFlags,
+               _ gate: ContactGate? = nil, _ ticket: Int = 0) {
     queue.async {
       guard self.enabled, self.generation == epoch else { return }
+      defer {
+        if self.owner == id && self.engine.state == .spent || self.ignoredUntilLift.contains(id) {
+          gate?.markSpent(ticket)
+        }
+      }
+      if self.ignoredUntilLift.contains(id) || (self.owner != nil && self.owner != id) {
+        if points.isEmpty { self.ignoredUntilLift.remove(id) }
+        else { self.ignoredUntilLift.insert(id) }
+        return
+      }
       if ProcessInfo.processInfo.systemUptime - now >= 0.25 {
         if self.owner == nil || self.owner == id {
           self.clear()
@@ -33,7 +45,6 @@ final class Session: @unchecked Sendable {
         }
         return
       }
-      if let owner = self.owner, owner != id { return }
       guard self.owner != nil || !points.isEmpty else { return }
       // Pending taps survive a lift, but must never span devices.
       if self.lastDevice != id { self.engine.forceReset() }
@@ -254,6 +265,7 @@ final class Session: @unchecked Sendable {
     _ = session.safety.pointer.enable(false)
     session.queue.sync {
       session.enabled = false
+      session.ignoredUntilLift.removeAll()
       session.clear()
     }
   }
@@ -282,7 +294,7 @@ final class Session: @unchecked Sendable {
       session.generation = generation
     }
     let epoch = generation
-    bridge.receive = { [weak session] in session?.receive(epoch, $0, $1, $2, $3) }
+    bridge.receive = { [weak session] in session?.receive(epoch, $0, $1, $2, $3, $4, $5) }
     bridge.listen(true)
     bridge.setRunning(true)
   }

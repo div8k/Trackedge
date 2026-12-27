@@ -21,17 +21,16 @@ struct RecordedShortcut: Codable, Equatable {
   let modifiersRawValue: UInt64  // CGEventFlags.rawValue
   var valid: Bool {
     let mask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
-    return keyCode < 128 && keyCode != 53 && modifiersRawValue & ~mask.rawValue == 0
+    return keyCode <= 126 && !(53...63).contains(keyCode) && modifiersRawValue & ~mask.rawValue == 0
   }
 }
 
 @MainActor final class SystemController {
   @discardableResult func postMediaKey(_ key: MediaKey, fineQuarterStep: Bool = false) -> Bool {
     let flags: NSEvent.ModifierFlags = fineQuarterStep ? [.shift, .option] : []
-    for keyState in [0x0A, 0x0B] {  // 0x0A = keyDown, 0x0B = keyUp
+    func event(_ keyState: Int) -> CGEvent? {
       let data1 = (key.rawValue << 16) | (keyState << 8)
-      guard
-        let nsEvent = NSEvent.otherEvent(
+      return NSEvent.otherEvent(
           with: .systemDefined,
           location: .zero,
           modifierFlags: flags,
@@ -41,14 +40,16 @@ struct RecordedShortcut: Codable, Equatable {
           subtype: 8,
           data1: data1,
           data2: -1
-        ), let cgEvent = nsEvent.cgEvent
-      else { return false }
-      cgEvent.post(tap: .cghidEventTap)
+        )?.cgEvent
     }
+    guard let down = event(0x0A), let up = event(0x0B) else { return false }
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
     return true
   }
 
   func synthesizeShortcut(keyCode: CGKeyCode, flags: CGEventFlags) {
+    guard RecordedShortcut(keyCode: keyCode, modifiersRawValue: flags.rawValue).valid else { return }
     let source = CGEventSource(stateID: .hidSystemState)
     guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
       let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
@@ -107,16 +108,17 @@ struct RecordedShortcut: Codable, Equatable {
     read(UInt32(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice) ?? 0
   }
   var mediaActive: Bool {
-    let apps: Set<String> = [
-      "com.apple.Music", "com.spotify.client", "com.apple.TV", "com.apple.QuickTimePlayerX",
-      "org.videolan.vlc", "com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser",
-      "org.mozilla.firefox",
-    ]
-    return NSWorkspace.shared.runningApplications.contains {
-      apps.contains($0.bundleIdentifier ?? "")
-    } || read(output, kAudioDevicePropertyDeviceIsRunningSomewhere) == 1
+    Self.likelyPlayer(apps: Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)),
+      audioRunning: read(output, kAudioDevicePropertyDeviceIsRunningSomewhere) == 1)
   }
-  func mic() {
+  nonisolated static func likelyPlayer(apps: Set<String>, audioRunning: Bool) -> Bool {
+    let players = ["com.apple.Music", "com.spotify.client", "com.apple.TV",
+      "com.apple.QuickTimePlayerX", "org.videolan.vlc"]
+    let browsers = ["com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser",
+      "org.mozilla.firefox"]
+    return !apps.isDisjoint(with: players) || (audioRunning && !apps.isDisjoint(with: browsers))
+  }
+  func mic(floating: Bool) {
     guard let id = read(UInt32(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice)
     else { return hint("No input device") }
     if savedInput?.id != id { savedInput = nil }
@@ -144,7 +146,9 @@ struct RecordedShortcut: Codable, Equatable {
     }
     guard read(UInt32(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice) == id
     else { return hint("Input changed. Check mute in Sound settings.") }
-    hud.show(muted ? "mic.slash.fill" : "mic.fill", muted ? "Mic Muted" : "Mic Unmuted")
+    let message = muted ? "Mic Muted" : "Mic Unmuted"
+    if floating { hud.show(muted ? "mic.slash.fill" : "mic.fill", message) }
+    else { hint(message) }
   }
   func run(_ path: String, _ args: [String]) {
     let p = Process()
@@ -176,7 +180,7 @@ struct RecordedShortcut: Codable, Equatable {
         }
       }
       postMediaKey(.mute)
-    case .muteMic: return mic()
+    case .muteMic: return mic(floating: prefs.hudStyle != 0)
     case .playPause:
       guard !prefs.mediaLaunchGuard || mediaActive else { return }
       postMediaKey(.play)
@@ -243,7 +247,7 @@ struct RecordedShortcut: Codable, Equatable {
     guard postMediaKey(key, fineQuarterStep: fine && !keyboard) else { return false }
     haptic.tick(device, [0, 3, 4, 6][p.hapticStrength])
     if p.hudStyle != 0 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) {
+      hud.afterLevelChange {
         self.hud.show(icon, name + (up ? " ↑" : " ↓"), level())
       }
     }

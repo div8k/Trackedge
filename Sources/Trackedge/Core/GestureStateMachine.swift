@@ -35,6 +35,11 @@ struct TouchPoint: Equatable {
   let y: Float  // [0.0, 1.0] (0=bottom, 1=top)
   let size: Float  // MTTouch.totalForce
   let majorAxis: Float  // MTTouch.majorAxis
+
+  var valid: Bool {
+    size.isFinite && majorAxis.isFinite && size >= 0 && majorAxis >= 0
+      && (0...1).contains(x) && (0...1).contains(y)
+  }
 }
 
 struct TouchFrame: Equatable {
@@ -154,9 +159,8 @@ struct GestureStateMachine {
     previousTime = n
     if f.touches.count > 1
       || f.touches.contains(where: {
-        !$0.size.isFinite || !$0.majorAxis.isFinite
+        !$0.valid
           || $0.size > t.palmSizeThreshold || $0.majorAxis > t.palmAxisThreshold
-          || !(0...1).contains($0.x) || !(0...1).contains($0.y)
       })
     {
       return cancel()
@@ -222,7 +226,6 @@ struct GestureStateMachine {
       let a = c.zone.isVerticalEdge ? p.y - Float(c.lastPos.y) : p.x - Float(c.lastPos.x)
       c.lastPos = pos
       c.accumulator += a
-      if abs(a) > 0.002 { c.lastMoveTime = n }
       var out = [GestureOutput]()
       let step = max(0.015, t.stepDistance)
       while abs(c.accumulator) >= step {
@@ -230,6 +233,8 @@ struct GestureStateMachine {
         out.append(.step(zone: c.zone, delta: sign, fine: f.fineControlHeld || t.preciseSliding))
         c.accumulator -= Float(sign) * step
       }
+      // Alternating sensor noise must not keep the pointer held indefinitely.
+      if !out.isEmpty { c.lastMoveTime = n }
       state = .sliding(c)
       return out
     case .lost(let c, let since):
@@ -239,10 +244,11 @@ struct GestureStateMachine {
         return ended
       }
       if let p {
-        guard zone(p) == c.zone, f.modifierGuardSatisfied else { return cancel() }
+        guard n - c.lastMoveTime < 8, zone(p) == c.zone, f.modifierGuardSatisfied else { return cancel() }
         state = .sliding(
           SlideContext(
-            zone: c.zone, fingerId: p.id, accumulator: c.accumulator, lastPos: pos, lastMoveTime: n)
+            zone: c.zone, fingerId: p.id, accumulator: p.id == c.fingerId ? c.accumulator : 0,
+            lastPos: pos, lastMoveTime: c.lastMoveTime)
         )
       }
     }

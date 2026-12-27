@@ -282,9 +282,35 @@ final class GestureStateMachineTests: GestureTestBase {
       XCTAssertEqual(g.zone(.init(id: 1, x: w, y: 0.15, size: 1, majorAxis: 2)), .leftEdge)
     }
   }
+  func testJitterCannotRenewHold() {
+    slide()
+    for i in 1...79 {
+      f(0.05 + Double(i) / 10, 1, i.isMultiple(of: 2) ? 0.350 : 0.353)
+    }
+    XCTAssertEqual(f(8.06, 1, 0.35), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testNegativeContactReleasesSlide() {
+    slide()
+    XCTAssertEqual(f(0.1, 1, 0.4, size: -1), [.endSlide])
+    XCTAssertEqual(g.state, .spent)
+  }
+  func testNewIdentifierDoesNotInheritPartialStep() {
+    slide()
+    f(0.1, 1, 0.38)
+    f(0.12)
+    for (time, y) in [(0.15, Float(0.4)), (0.17, 0.41)] {
+      let p = TouchPoint(id: 8, x: 1, y: y, size: 1, majorAxis: 2)
+      XCTAssertEqual(g.process(.init(timestamp: time, touches: [p],
+        modifierGuardSatisfied: true, fineControlHeld: false)), [])
+    }
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testJitterCannotRenewHold() { GestureStateMachineTests().testJitterCannotRenewHold() }
+@Test func testNegativeContactReleasesSlide() { GestureStateMachineTests().testNegativeContactReleasesSlide() }
+@Test func testNewIdentifierDoesNotInheritPartialStep() { GestureStateMachineTests().testNewIdentifierDoesNotInheritPartialStep() }
 // Standalone Command Line Tools ship Swift Testing without XCTest.
 @Test func testRightEdgeVerticalSlideUpAndDownEmitsSteps() { GestureStateMachineTests().testRightEdgeVerticalSlideUpAndDownEmitsSteps() }
 @Test func testLeftEdgeFineControlShiftOptionAndPreciseToggle() { GestureStateMachineTests().testLeftEdgeFineControlShiftOptionAndPreciseToggle() }

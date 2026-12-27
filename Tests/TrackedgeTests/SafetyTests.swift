@@ -159,9 +159,49 @@ final class SafetyTests: GestureTestBase {
     let text = OnboardingProgress.instruction(p)
     XCTAssertEqual(text.contains("Left for volume") && text.contains("Option") && text.contains("corner"), true)
   }
+  func testIgnoredTrackpadNeedsOwnLift() {
+    let s = Session()
+    s.queue.sync { s.enabled = true }
+    func point(_ id: UInt, _ x: Float?) {
+      let points = x.map { [TouchPoint(id: 1, x: $0, y: 0.3, size: 1, majorAxis: 1)] } ?? []
+      s.receive(0, id, ProcessInfo.processInfo.systemUptime, points, [])
+    }
+    point(1, 0.5); point(2, 0.5); point(1, nil); point(2, 1)
+    s.queue.sync { XCTAssertEqual(s.owner, nil) }
+    point(2, nil); point(2, 1)
+    s.queue.sync { XCTAssertEqual(s.owner, 2) }
+  }
+  func testSpentGateCannotCrossLift() {
+    let gate = ContactGate()
+    let old = gate.ticket(lift: false)!
+    gate.markSpent(old)
+    XCTAssertEqual(gate.ticket(lift: false), nil)
+    XCTAssertNotNil(gate.ticket(lift: true))
+    gate.markSpent(old)
+    XCTAssertNotNil(gate.ticket(lift: false))
+  }
+  func testInvalidPrimaryKeysAndOversizeName() {
+    for code: UInt16 in [53, 54, 57, 63, 127, 128] {
+      XCTAssertEqual(RecordedShortcut(keyCode: code, modifiersRawValue: 0).valid, false)
+    }
+    XCTAssertEqual(RecordedShortcut(keyCode: 103, modifiersRawValue: 0).valid, true)
+    var p = Preferences()
+    p.focus = String(repeating: "é", count: 257)
+    XCTAssertEqual(p.validSettings, false)
+  }
+  func testGuardRequiresCorroborationForBrowserOrAudio() {
+    let browser: Set<String> = ["com.apple.Safari"]
+    XCTAssertEqual(SystemController.likelyPlayer(apps: browser, audioRunning: false), false)
+    XCTAssertEqual(SystemController.likelyPlayer(apps: [], audioRunning: true), false)
+    XCTAssertEqual(SystemController.likelyPlayer(apps: browser, audioRunning: true), true)
+  }
 }
 
 #if !canImport(XCTest)
+@Test func testIgnoredTrackpadNeedsOwnLift() { SafetyTests().testIgnoredTrackpadNeedsOwnLift() }
+@Test func testSpentGateCannotCrossLift() { SafetyTests().testSpentGateCannotCrossLift() }
+@Test func testInvalidPrimaryKeysAndOversizeName() { SafetyTests().testInvalidPrimaryKeysAndOversizeName() }
+@Test func testGuardRequiresCorroborationForBrowserOrAudio() { SafetyTests().testGuardRequiresCorroborationForBrowserOrAudio() }
 @Test func testWelcomeRecordedOnlyAfterDisplay() { SafetyTests().testWelcomeRecordedOnlyAfterDisplay() }
 @Test func testSlideConfirmationNeedsDispatchAndSurvivesRelaunch() { SafetyTests().testSlideConfirmationNeedsDispatchAndSurvivesRelaunch() }
 @Test func testApplicationsPathBoundary() { SafetyTests().testApplicationsPathBoundary() }

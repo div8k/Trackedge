@@ -148,7 +148,9 @@ struct MenuBarPopover: View {
       }
     }
     if p.corners.contains(where: { $0.action == .focus }) {
-      TextField("Focus shortcut", text: $store.prefs.focus)
+      TextField("Focus shortcut", text: Binding(get: { p.focus }, set: { value in
+        if value.utf8.count <= 512 { store.prefs.focus = value }
+      }))
     }
     Text("Tap twice in the same corner within 320 ms. Lift your finger between taps.").font(
       .callout
@@ -171,9 +173,11 @@ struct MenuBarPopover: View {
         + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "")
       let key =
         e.keyCode == 49 ? "Space" : e.charactersIgnoringModifiers?.uppercased() ?? String(e.keyCode)
+      let shortcut = RecordedShortcut(keyCode: e.keyCode, modifiersRawValue: UInt64(flags.rawValue))
+      guard shortcut.valid, (label + key).utf8.count <= 256 else { return nil }
       store.prefs.corners[i] = Corner(
         action: .custom,
-        shortcut: .init(keyCode: e.keyCode, modifiersRawValue: UInt64(flags.rawValue)),
+        shortcut: shortcut,
         label: label + key)
       return nil
     }

@@ -42,7 +42,7 @@ struct Preferences: Codable, Equatable {
     return saved
   }
   var validSettings: Bool {
-    corners.count == 4
+    focus.utf8.count <= 512 && corners.count == 4
       && corners.allSatisfy { ($0.shortcut?.valid ?? true) && $0.label.utf8.count <= 256 }
       && (0...3).contains(hapticStrength)
       && (0.03...0.12).contains(edgeWidth) && (0.015...0.060).contains(stepDistance)

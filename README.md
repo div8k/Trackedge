@@ -18,7 +18,7 @@ A future Developer ID signed and notarized release would simplify verification. 
 
 ## Controls
 
-- Hold Shift and Option for smaller increments. On supported Macs, the top edge controls keyboard lighting. Swipe left or right across the bottom for previous or next. Double-tap Play is optional. The Music launch guard treats running browsers or active output as possible players.
+- Hold Shift and Option for smaller increments. On supported Macs, the top edge controls keyboard lighting. Swipe left or right across the bottom for previous or next. Double-tap Play is optional. The Play/Pause guard accepts a known player or a browser with active audio output. A notification sound while a browser is open can still fool it.
 - All four corners start disabled. In **Corners**, choose an action and double-tap in the same corner. For Do Not Disturb, create an Apple Shortcut called **Toggle Focus** or enter your own workflow name.
 - The first use of a sensitive corner binding asks for approval. Check the actual action, key combination or workflow. Approval lasts until quit or reassignment. Double-tap again to run it. Shortcuts can operate other apps or access the network independently. Choose only workflows you trust.
 - Microphone mute affects the current default input. Recheck mute after switching devices. When hardware mute is unavailable, Trackedge can restore only a level it saved for that input during this session. Otherwise use Sound settings.

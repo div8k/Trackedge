@@ -16,6 +16,7 @@ final class PointerFreezer: Sendable {
   }
   @MainActor func enable(_ on: Bool) -> Bool {
     release()
+    if let tap, !CFMachPortIsValid(tap) { self.tap = nil }
     if on && tap == nil {
       let mask: CGEventMask =
         (1 << CGEventType.mouseMoved.rawValue) | (1 << CGEventType.leftMouseDragged.rawValue)
@@ -38,7 +39,14 @@ final class PointerFreezer: Sendable {
       CFRunLoopAddSource(
         CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
     }
-    if let tap { CGEvent.tapEnable(tap: tap, enable: on) }
+    if let tap {
+      CGEvent.tapEnable(tap: tap, enable: on)
+      if !CFMachPortIsValid(tap) || CGEvent.tapIsEnabled(tap: tap) != on {
+        CFMachPortInvalidate(tap)
+        self.tap = nil
+        return false
+      }
+    }
     return true
   }
 }
